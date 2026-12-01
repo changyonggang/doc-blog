@@ -1,0 +1,10 @@
+:root {
+  --vp-sidebar-width: 320px;
+}
+
+/* 文档里大量宽表格，允许横向滚动并缩小字号 */
+.vp-doc table {
+  display: block;
+  overflow-x: auto;
+  font-size: 14px;
+}

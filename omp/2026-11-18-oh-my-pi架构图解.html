@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>oh-my-pi（omp）架构图解</title>
+<style>
+  :root {
+    --bg: #f7f8fa; --card: #ffffff; --ink: #1f2430; --muted: #5d6475; --line: #d5d9e2;
+    --c1: #2f6fdb; --c2: #0f9d7a; --c3: #c2410c; --c4: #7c3aed; --c5: #b45309; --c6: #be185d;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #14171d; --card: #1c2029; --ink: #e6e8ee; --muted: #9aa1b2; --line: #2e3442; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.55 -apple-system, "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif; background: var(--bg); color: var(--ink); }
+  header { padding: 28px 36px 8px; }
+  h1 { margin: 0 0 6px; font-size: 24px; }
+  h2 { margin: 34px 0 12px; font-size: 18px; border-left: 4px solid var(--c1); padding-left: 10px; }
+  .sub { color: var(--muted); }
+  main { padding: 0 36px 48px; max-width: 1280px; }
+  .layer { display: grid; grid-template-columns: 150px 1fr; gap: 12px; margin-bottom: 10px; align-items: stretch; }
+  .layer .name { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 12px; font-weight: 600; display: flex; flex-direction: column; justify-content: center; }
+  .layer .name small { font-weight: 400; color: var(--muted); }
+  .boxes { display: flex; flex-wrap: wrap; gap: 8px; }
+  .box { background: var(--card); border: 1px solid var(--line); border-top: 4px solid var(--accent, var(--c1)); border-radius: 10px; padding: 10px 12px; min-width: 170px; flex: 1 1 170px; }
+  .box b { display: block; margin-bottom: 2px; }
+  .box code, td code, li code { font-size: 12px; background: rgba(127,127,127,.12); padding: 1px 4px; border-radius: 4px; }
+  .box p { margin: 4px 0 0; color: var(--muted); font-size: 12.5px; }
+  .arrow { text-align: center; color: var(--muted); font-size: 18px; margin: 2px 0 8px; }
+  .flow { display: flex; flex-wrap: wrap; align-items: stretch; gap: 0; }
+  .step { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; flex: 1 1 160px; position: relative; margin: 0 18px 12px 0; }
+  .step::after { content: "→"; position: absolute; right: -16px; top: 50%; transform: translateY(-50%); color: var(--muted); font-size: 16px; }
+  .step:last-child::after { content: ""; }
+  .step .n { display: inline-block; width: 22px; height: 22px; border-radius: 50%; background: var(--c1); color: #fff; text-align: center; line-height: 22px; font-size: 12px; margin-right: 6px; }
+  .step p { margin: 6px 0 0; color: var(--muted); font-size: 12.5px; }
+  table { border-collapse: collapse; width: 100%; background: var(--card); border-radius: 10px; overflow: hidden; }
+  th, td { border-bottom: 1px solid var(--line); padding: 8px 10px; text-align: left; vertical-align: top; }
+  th { background: rgba(47,111,219,.08); }
+  .legend { display: flex; gap: 16px; flex-wrap: wrap; color: var(--muted); font-size: 12.5px; margin-top: 6px; }
+  .dot { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
+  svg text { fill: var(--ink); font-size: 12px; }
+  .note { color: var(--muted); font-size: 12.5px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>oh-my-pi（omp）架构图解</h1>
+  <div class="sub">快照 <code>b279532036</code> · 2026-11-18 · 配套文档：2026-11-18-oh-my-pi项目Onboarding指南.md</div>
+</header>
+<main>
+
+<h2>1. 分层架构</h2>
+
+<div class="layer">
+  <div class="name">入口层<small>modes/ · sdk.ts</small></div>
+  <div class="boxes">
+    <div class="box" style="--accent: var(--c1)"><b>交互 TUI</b><code>modes/interactive-mode.ts</code><p>默认界面，卡片化工具调用、ask 表单、Agent Hub</p></div>
+    <div class="box" style="--accent: var(--c1)"><b>print 模式</b><code>omp -p</code><p>单次回答后退出，text/json 输出</p></div>
+    <div class="box" style="--accent: var(--c1)"><b>RPC 模式</b><code>omp --mode rpc</code><p>stdio 上的 NDJSON 协议，robomp/外部宿主使用</p></div>
+    <div class="box" style="--accent: var(--c1)"><b>ACP</b><code>omp acp</code><p>JSON-RPC Agent Client Protocol，Zed 等编辑器</p></div>
+    <div class="box" style="--accent: var(--c1)"><b>Node SDK</b><code>createAgentSession()</code><p>把会话嵌入宿主进程</p></div>
+  </div>
+</div>
+<div class="arrow">▼</div>
+<div class="layer">
+  <div class="name">会话层<small>coding-agent/session</small></div>
+  <div class="boxes">
+    <div class="box" style="--accent: var(--c2)"><b>AgentSession</b><code>agent-session.ts</code><p>持久化、重试、上下文提升、压缩维护、TTSR、advisor、记忆、审批</p></div>
+    <div class="box" style="--accent: var(--c2)"><b>SessionManager</b><code>session-manager.ts</code><p>JSONL 会话树、blob 外置、artifact 目录</p></div>
+    <div class="box" style="--accent: var(--c2)"><b>SessionMaintenance</b><code>session-maintenance.ts</code><p>remote → snapcompact → handoff → shake → soft</p></div>
+    <div class="box" style="--accent: var(--c2)"><b>TurnRecovery</b><code>turn-recovery.ts</code><p>错误分类、退避、凭据轮换、fallback 链</p></div>
+    <div class="box" style="--accent: var(--c2)"><b>CacheWarmer</b><code>cache-warmer.ts</code><p>提示缓存到期前重放预热</p></div>
+  </div>
+</div>
+<div class="arrow">▼</div>
+<div class="layer">
+  <div class="name">内核层<small>@oh-my-pi/pi-agent-core</small></div>
+  <div class="boxes">
+    <div class="box" style="--accent: var(--c3)"><b>Agent / agentLoop</b><code>agent.ts · agent-loop.ts</code><p>外层 follow-up 循环 + 内层工具循环；steering 注入；pause 门</p></div>
+    <div class="box" style="--accent: var(--c3)"><b>工具调度</b><code>executeToolCalls</code><p>shared / exclusive 并发、interruptible、推测执行</p></div>
+    <div class="box" style="--accent: var(--c3)"><b>压缩引擎</b><code>compaction/*</code><p>摘要、分支摘要、剪枝、shake、OpenAI/Anthropic 原生压缩</p></div>
+    <div class="box" style="--accent: var(--c3)"><b>Telemetry</b><code>telemetry.ts</code><p>OTel GenAI 语义约定：invoke_agent / chat / execute_tool</p></div>
+  </div>
+</div>
+<div class="arrow">▼</div>
+<div class="layer">
+  <div class="name">模型层<small>pi-ai · pi-catalog</small></div>
+  <div class="boxes">
+    <div class="box" style="--accent: var(--c4)"><b>streamSimple</b><code>ai/stream.ts</code><p>统一 AssistantMessageEvent 流，凭据解析，在途并发限制</p></div>
+    <div class="box" style="--accent: var(--c4)"><b>providers/*</b><p>Anthropic、OpenAI Responses/Completions/Codex、Gemini/Vertex、Bedrock、Cursor、Ollama…</p></div>
+    <div class="box" style="--accent: var(--c4)"><b>auth</b><code>ai/auth/*</code><p>凭据级联、凭据池、会话亲和、用量感知轮换、broker/gateway</p></div>
+    <div class="box" style="--accent: var(--c4)"><b>dialect</b><code>ai/dialect/*</code><p>无原生工具调用模型的 in-band 工具方言（glm/hermes/qwen3/xml…）</p></div>
+    <div class="box" style="--accent: var(--c4)"><b>KDL 规则</b><code>catalog/src/compat/rules</code><p>模型身份、能力、价格、窗口、缓存寿命、路由，编译为 rules.json</p></div>
+  </div>
+</div>
+<div class="arrow">▲ 扩展层横向接入 ▼</div>
+<div class="layer">
+  <div class="name">扩展层<small>extensibility · capability · mcp</small></div>
+  <div class="boxes">
+    <div class="box" style="--accent: var(--c5)"><b>内置工具</b><p>read/write/edit/bash/eval/grep/lsp/debug/task/web_search…（31 个）</p></div>
+    <div class="box" style="--accent: var(--c5)"><b>Extensions / Hooks</b><p>TS 模块：事件、工具、命令、渲染器、提供商注册</p></div>
+    <div class="box" style="--accent: var(--c5)"><b>Skills / Rules / Context files</b><p>多来源发现（.omp/.claude/.codex/.cursor/...）</p></div>
+    <div class="box" style="--accent: var(--c5)"><b>MCP</b><p>stdio/http/sse；工具映射为 <code>mcp__server_tool</code>，默认挂到 xd://</p></div>
+    <div class="box" style="--accent: var(--c5)"><b>Marketplace / 插件</b><p>Claude Code 兼容插件目录、npm 插件、Skillshare</p></div>
+  </div>
+</div>
+<div class="arrow">▼</div>
+<div class="layer">
+  <div class="name">原生层<small>crates/* · N-API</small></div>
+  <div class="boxes">
+    <div class="box" style="--accent: var(--c6)"><b>omp-shell</b><p>内嵌 bash 5.3 引擎、持久会话、进程内 coreutils</p></div>
+    <div class="box" style="--accent: var(--c6)"><b>omp-xfs</b><p>并行遍历、目录列表缓存、glob、正则搜索</p></div>
+    <div class="box" style="--accent: var(--c6)"><b>omp-ast</b><p>tree-sitter + ast-grep，50+ 语法</p></div>
+    <div class="box" style="--accent: var(--c6)"><b>omp-iso</b><p>apfs/btrfs/zfs/reflink/overlayfs/projfs/rcopy 工作区隔离</p></div>
+    <div class="box" style="--accent: var(--c6)"><b>omp-natives</b><p>desktop、pty、highlight、tokens、snapcompact 光栅化…</p></div>
+  </div>
+</div>
+
+<h2>2. 启动流程</h2>
+<div class="flow">
+  <div class="step"><span class="n">1</span><b>cli.ts</b><p>declareWorkerHostEntry；分发 <code>__omp_worker_*</code>；Bun 版本守卫</p></div>
+  <div class="step"><span class="n">2</span><b>commands/*</b><p>默认子命令 launch；stats / models / plugin / acp / auth-broker…</p></div>
+  <div class="step"><span class="n">3</span><b>main.ts</b><p>主题、设置分层合并、ModelRegistry、会话选项</p></div>
+  <div class="step"><span class="n">4</span><b>sdk.ts createAgentSession</b><p>能力发现、扩展加载、工具装配、MCP、规则/TTSR、记忆后端</p></div>
+  <div class="step"><span class="n">5</span><b>模式运行</b><p>InteractiveMode / runPrintMode / runRpcMode / ACP</p></div>
+</div>
+
+<h2>3. 单回合数据流</h2>
+<svg viewBox="0 0 1180 300" width="100%" role="img" aria-label="单回合数据流">
+  <defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#8a93a6"/></marker></defs>
+  <g stroke="#8a93a6" stroke-width="1.4" fill="none" marker-end="url(#a)">
+    <path d="M150 60 H215"/><path d="M375 60 H440"/><path d="M600 60 H665"/><path d="M825 60 H890"/>
+    <path d="M970 90 V150 H905"/><path d="M745 180 H680"/><path d="M520 180 H455"/>
+    <path d="M300 180 H215 V100"/>
+    <path d="M1050 90 V240 H600"/>
+  </g>
+  <g>
+    <rect x="10" y="30" width="140" height="60" rx="10" fill="#2f6fdb" opacity=".14" stroke="#2f6fdb"/>
+    <text x="80" y="56" text-anchor="middle">用户 prompt</text><text x="80" y="74" text-anchor="middle">steer / followUp</text>
+    <rect x="215" y="30" width="160" height="60" rx="10" fill="#0f9d7a" opacity=".14" stroke="#0f9d7a"/>
+    <text x="295" y="52" text-anchor="middle">AgentSession</text><text x="295" y="70" text-anchor="middle">input 钩子·技能展开</text><text x="295" y="86" text-anchor="middle">magic keyword</text>
+    <rect x="440" y="30" width="160" height="60" rx="10" fill="#c2410c" opacity=".14" stroke="#c2410c"/>
+    <text x="520" y="56" text-anchor="middle">agentLoop</text><text x="520" y="74" text-anchor="middle">convertToLlm · gate</text>
+    <rect x="665" y="30" width="160" height="60" rx="10" fill="#7c3aed" opacity=".14" stroke="#7c3aed"/>
+    <text x="745" y="56" text-anchor="middle">streamSimple</text><text x="745" y="74" text-anchor="middle">provider 适配</text>
+    <rect x="890" y="30" width="200" height="60" rx="10" fill="#7c3aed" opacity=".08" stroke="#7c3aed"/>
+    <text x="990" y="56" text-anchor="middle">LLM 提供商</text><text x="990" y="74" text-anchor="middle">流式事件</text>
+    <rect x="745" y="150" width="160" height="60" rx="10" fill="#c2410c" opacity=".14" stroke="#c2410c"/>
+    <text x="825" y="176" text-anchor="middle">工具调用准备</text><text x="825" y="194" text-anchor="middle">校验 · beforeToolCall</text>
+    <rect x="520" y="150" width="160" height="60" rx="10" fill="#b45309" opacity=".14" stroke="#b45309"/>
+    <text x="600" y="176" text-anchor="middle">审批 + 执行</text><text x="600" y="194" text-anchor="middle">shared/exclusive</text>
+    <rect x="300" y="150" width="155" height="60" rx="10" fill="#b45309" opacity=".08" stroke="#b45309"/>
+    <text x="377" y="176" text-anchor="middle">结果截断/溢出</text><text x="377" y="194" text-anchor="middle">local://N.log</text>
+    <rect x="440" y="225" width="160" height="50" rx="10" fill="#0f9d7a" opacity=".14" stroke="#0f9d7a"/>
+    <text x="520" y="248" text-anchor="middle">agent_end</text><text x="520" y="264" text-anchor="middle">重试→提升→压缩→持久化</text>
+  </g>
+  <text x="225" y="130" class="note">工具结果回写，进入下一次采样</text>
+  <text x="1060" y="170">无工具调用</text>
+</svg>
+
+<h2>4. 包依赖</h2>
+<table>
+  <tr><th>层级</th><th>包</th><th>依赖于</th></tr>
+  <tr><td>基础</td><td><code>pi-utils</code>、<code>omptype</code>、<code>pi-natives</code></td><td>Bun、Rust 插件</td></tr>
+  <tr><td>目录</td><td><code>pi-catalog</code></td><td>utils、omptype</td></tr>
+  <tr><td>模型</td><td><code>pi-ai</code></td><td>catalog、utils</td></tr>
+  <tr><td>内核</td><td><code>pi-agent-core</code></td><td>pi-ai、OpenTelemetry API</td></tr>
+  <tr><td>界面</td><td><code>pi-tui</code></td><td>natives、agent-core 类型</td></tr>
+  <tr><td>产品</td><td><code>pi-coding-agent</code></td><td>以上全部 + mnemopi、snapcompact、stats、wire</td></tr>
+</table>
+<div class="legend">
+  <span><span class="dot" style="background: var(--c1)"></span>入口</span>
+  <span><span class="dot" style="background: var(--c2)"></span>会话</span>
+  <span><span class="dot" style="background: var(--c3)"></span>内核</span>
+  <span><span class="dot" style="background: var(--c4)"></span>模型</span>
+  <span><span class="dot" style="background: var(--c5)"></span>扩展</span>
+  <span><span class="dot" style="background: var(--c6)"></span>原生</span>
+</div>
+</main>
+</body>
+</html>

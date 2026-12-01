@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>omp 上下文压缩流程图解</title>
+<style>
+  :root { --bg:#f7f8fa; --card:#fff; --ink:#1f2430; --muted:#5d6475; --line:#d5d9e2;
+          --a:#2f6fdb; --b:#0f9d7a; --c:#c2410c; --d:#7c3aed; --e:#b45309; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#14171d; --card:#1c2029; --ink:#e6e8ee; --muted:#9aa1b2; --line:#2e3442; } }
+  * { box-sizing: border-box; }
+  body { margin:0; font:14px/1.55 -apple-system,"PingFang SC","Microsoft YaHei","Segoe UI",sans-serif; background:var(--bg); color:var(--ink); }
+  header { padding:28px 36px 6px; } h1 { margin:0 0 6px; font-size:24px; }
+  h2 { margin:30px 0 12px; font-size:18px; border-left:4px solid var(--a); padding-left:10px; }
+  main { padding:0 36px 48px; max-width:1280px; }
+  .sub, .note { color:var(--muted); font-size:13px; }
+  .tiers { display:grid; grid-template-columns:repeat(4,1fr); gap:10px; }
+  .tier { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:12px; border-top:5px solid var(--k); }
+  .tier h3 { margin:0 0 4px; font-size:15px; } .tier .cost { font-size:12px; color:var(--muted); }
+  .tier ul { margin:8px 0 0 18px; padding:0; } .tier li { margin:3px 0; }
+  code { font-size:12px; background:rgba(127,127,127,.12); padding:1px 4px; border-radius:4px; }
+  .chain { display:flex; gap:0; align-items:stretch; flex-wrap:wrap; }
+  .m { flex:1 1 180px; background:var(--card); border:1px solid var(--line); border-radius:12px; padding:12px; margin:0 22px 12px 0; position:relative; }
+  .m::after { content:"失败/不可用 →"; position:absolute; right:-22px; top:14px; writing-mode:vertical-rl; font-size:11px; color:var(--muted); }
+  .m:last-child::after { content:""; }
+  .m h4 { margin:0 0 4px; } .tag { display:inline-block; font-size:11px; padding:1px 6px; border-radius:10px; margin-right:4px; }
+  .llm { background:rgba(124,58,237,.15); color:#7c3aed; } .local { background:rgba(15,157,122,.15); color:#0f9d7a; }
+  table { border-collapse:collapse; width:100%; background:var(--card); }
+  th, td { border-bottom:1px solid var(--line); padding:8px 10px; text-align:left; vertical-align:top; }
+  th { background:rgba(47,111,219,.08); }
+  svg text { fill:var(--ink); font-size:12px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>omp 上下文压缩流程图解</h1>
+  <div class="sub">配套文档：2026-11-18-omp上下文压缩裁剪与管理.md · 快照 b279532036</div>
+</header>
+<main>
+
+<h2>1. 四层上下文管理</h2>
+<div class="tiers">
+  <div class="tier" style="--k:var(--b)"><h3>① 入口瘦身</h3><div class="cost">零模型调用 · 每次工具调用</div>
+    <ul><li>大输出溢出 <code>local://N.log</code>（50KB 阈值，头尾各 20KB）</li><li><code>read</code> 结构化摘要</li><li>冷门工具挂 <code>xd://</code></li><li>子智能体输出写 <code>agent://</code></li></ul></div>
+  <div class="tier" style="--k:var(--a)"><h3>② 回合内裁剪</h3><div class="cost">零模型调用 · 缓存回看窗口内</div>
+    <ul><li>过期读取作废 supersede</li><li>无用结果省略 useless</li><li>阈值剪枝：保护最近 40k，节省 ≥20k</li></ul></div>
+  <div class="tier" style="--k:var(--d)"><h3>③ 压缩方法链</h3><div class="cost">按方法 · 阈值/溢出/截断/空闲</div>
+    <ul><li>remote → snapcompact → handoff → shake → soft</li><li>推测式异步预算</li><li>进展守卫 + 本地救援</li></ul></div>
+  <div class="tier" style="--k:var(--e)"><h3>④ 主动管理</h3><div class="cost">用户/模型显式触发</div>
+    <ul><li><code>/compact</code> <code>/handoff</code> <code>/shake</code> <code>/clear</code></li><li><code>/tree</code> 分支摘要</li><li><code>checkpoint/rewind</code></li><li><code>context_notes/new_context</code>（实验）</li></ul></div>
+</div>
+
+<h2>2. 默认方法链 <code>compaction.methodOrder</code></h2>
+<div class="chain">
+  <div class="m"><h4>remote</h4><span class="tag llm">服务端</span><p>OpenAI V2 流式 → V1 <code>/responses/compact</code> → Anthropic <code>compact-2026-09-04</code>（含 Bedrock）。成功则跳过本地摘要。</p></div>
+  <div class="m"><h4>snapcompact</h4><span class="tag local">本地</span><p>历史印成 PNG 帧，按读者模型选字形；需视觉模型；溢出恢复也安全。</p></div>
+  <div class="m"><h4>handoff</h4><span class="tag llm">侧请求</span><p>复用实时缓存前缀生成交接文档；溢出时跳过。</p></div>
+  <div class="m"><h4>shake</h4><span class="tag local">本地</span><p>重块替换为 artifact 引用；保护最近 16k，节省 ≥4k。</p></div>
+  <div class="m"><h4>soft</h4><span class="tag llm">本地摘要</span><p>传统 LLM 摘要，迭代更新，split-turn 双摘要。</p></div>
+</div>
+
+<h2>3. 触发与决策</h2>
+<svg viewBox="0 0 1180 420" width="100%" role="img" aria-label="压缩决策流程">
+  <defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#8a93a6"/></marker></defs>
+  <g fill="none" stroke="#8a93a6" stroke-width="1.4" marker-end="url(#ar)">
+    <path d="M190 70 H250"/><path d="M190 150 H250"/><path d="M190 230 H250"/><path d="M190 310 H250"/><path d="M190 380 H250"/>
+    <path d="M410 190 H470"/><path d="M630 190 H690"/><path d="M850 190 H910"/>
+    <path d="M990 225 V300 H850"/><path d="M690 300 H560 V225"/>
+    <path d="M990 155 V80 H1040"/>
+  </g>
+  <g>
+    <rect x="20" y="45" width="170" height="50" rx="9" fill="rgba(47,111,219,.12)" stroke="#2f6fdb"/><text x="105" y="66" text-anchor="middle">上下文溢出错误</text><text x="105" y="83" text-anchor="middle">reason=overflow</text>
+    <rect x="20" y="125" width="170" height="50" rx="9" fill="rgba(47,111,219,.12)" stroke="#2f6fdb"/><text x="105" y="146" text-anchor="middle">stopReason=length</text><text x="105" y="163" text-anchor="middle">reason=incomplete</text>
+    <rect x="20" y="205" width="170" height="50" rx="9" fill="rgba(47,111,219,.12)" stroke="#2f6fdb"/><text x="105" y="226" text-anchor="middle">回合后超阈值</text><text x="105" y="243" text-anchor="middle">reason=threshold</text>
+    <rect x="20" y="285" width="170" height="50" rx="9" fill="rgba(47,111,219,.12)" stroke="#2f6fdb"/><text x="105" y="306" text-anchor="middle">工具循环中途超阈值</text><text x="105" y="323" text-anchor="middle">mid-turn</text>
+    <rect x="20" y="360" width="170" height="40" rx="9" fill="rgba(47,111,219,.12)" stroke="#2f6fdb"/><text x="105" y="385" text-anchor="middle">空闲 reason=idle</text>
+    <rect x="250" y="40" width="160" height="360" rx="12" fill="rgba(15,157,122,.08)" stroke="#0f9d7a"/>
+    <text x="330" y="70" text-anchor="middle">SessionMaintenance</text>
+    <text x="330" y="105" text-anchor="middle">1. 先剪枝</text><text x="330" y="125" text-anchor="middle">pruneToolOutputs</text>
+    <text x="330" y="165" text-anchor="middle">2. 上下文提升</text><text x="330" y="185" text-anchor="middle">contextPromotionTarget</text>
+    <text x="330" y="225" text-anchor="middle">3. 已 armed 推测结果?</text><text x="330" y="245" text-anchor="middle">直接提交</text>
+    <text x="330" y="285" text-anchor="middle">4. 走方法链</text>
+    <rect x="470" y="155" width="160" height="70" rx="10" fill="rgba(124,58,237,.12)" stroke="#7c3aed"/><text x="550" y="185" text-anchor="middle">按 methodOrder</text><text x="550" y="203" text-anchor="middle">尝试方法</text>
+    <rect x="690" y="155" width="160" height="70" rx="10" fill="rgba(194,65,12,.12)" stroke="#c2410c"/><text x="770" y="185" text-anchor="middle">进展守卫</text><text x="770" y="203" text-anchor="middle">≤ 阈值 80% ?</text>
+    <rect x="910" y="155" width="160" height="70" rx="10" fill="rgba(15,157,122,.12)" stroke="#0f9d7a"/><text x="990" y="182" text-anchor="middle">追加 CompactionEntry</text><text x="990" y="200" text-anchor="middle">重建上下文</text>
+    <rect x="690" y="275" width="160" height="50" rx="10" fill="rgba(180,83,9,.12)" stroke="#b45309"/><text x="770" y="297" text-anchor="middle">否：下一方法 / 本地救援</text><text x="770" y="314" text-anchor="middle">仍失败则阻止续跑</text>
+    <rect x="1040" y="55" width="130" height="50" rx="10" fill="rgba(47,111,219,.12)" stroke="#2f6fdb"/><text x="1105" y="76" text-anchor="middle">autoContinue</text><text x="1105" y="93" text-anchor="middle">/ agent.continue</text>
+  </g>
+  <text x="900" y="260" class="note">是</text>
+</svg>
+
+<h2>4. 推测式异步压缩时间线</h2>
+<svg viewBox="0 0 1180 150" width="100%" role="img" aria-label="推测压缩时间线">
+  <line x1="40" y1="80" x2="1140" y2="80" stroke="#8a93a6" stroke-width="2"/>
+  <rect x="640" y="60" width="260" height="40" fill="rgba(124,58,237,.18)" stroke="#7c3aed"/>
+  <line x1="900" y1="40" x2="900" y2="120" stroke="#c2410c" stroke-width="2" stroke-dasharray="4 3"/>
+  <text x="770" y="54" text-anchor="middle">预备带 [threshold − lead, threshold)</text>
+  <text x="770" y="128" text-anchor="middle">后台对分支快照跑 remote/handoff/soft</text>
+  <text x="905" y="36">threshold：瞬间提交 armed 结果</text>
+  <text x="40" y="110">lead = clamp(threshold × 12.5%, 8192, 32000)</text>
+</svg>
+
+<h2>5. 方法对照</h2>
+<table>
+  <tr><th>方法</th><th>模型调用</th><th>可用于溢出恢复</th><th>保存位置</th><th>其他模型能否读</th></tr>
+  <tr><td>remote / OpenAI</td><td>服务端</td><td>是</td><td><code>preserveData.openaiRemoteCompaction</code></td><td>仅 Responses 家族同提供商可回放，其他模型回退到可读摘要+原始历史</td></tr>
+  <tr><td>remote / Anthropic</td><td>服务端</td><td>是</td><td><code>preserveData.anthropicCompaction</code> + 文本摘要</td><td>是（读摘要文本）</td></tr>
+  <tr><td>snapcompact</td><td>否</td><td>是（需视觉）</td><td><code>preserveData.snapcompact</code>（源文本+帧）</td><td>视觉模型；换模型按其帧预算裁剪</td></tr>
+  <tr><td>handoff</td><td>侧请求</td><td>否（溢出跳过）</td><td>summary（handoff 模板）</td><td>是</td></tr>
+  <tr><td>shake</td><td>否</td><td>是</td><td>原位占位 + artifact</td><td>是</td></tr>
+  <tr><td>soft</td><td>是</td><td>是</td><td>summary</td><td>是</td></tr>
+</table>
+<p class="note">所有方法都只“追加条目/原位替换”，原始 JSONL 历史保留；TUI 以 <code>── 📷 compacted · ctrl+o ──</code> 分隔线展示压缩点。</p>
+</main>
+</body>
+</html>

@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Codex 专题系列总览图（2026-11-18）</title>
+<style>
+  :root{--bg:#f7f8fa;--card:#fff;--ink:#1f2328;--muted:#5b6370;--line:#d0d7de;
+    --a:#e8f0fe;--ab:#4a7bd8;--b:#eaf7ee;--bb:#2f8f4e;--c:#fff4e5;--cb:#d98b1c;--d:#fdecec;--db:#c2413b;--e:#f3ecfb;--eb:#7b4bc2}
+  @media (prefers-color-scheme: dark){:root{--bg:#0f1115;--card:#171a21;--ink:#e6e8eb;--muted:#9aa3ad;--line:#2d333b;
+    --a:#16233d;--b:#122a1b;--c:#33240f;--d:#3a1716;--e:#251a38}}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
+  .wrap{max-width:1200px;margin:0 auto;padding:28px 20px 60px}
+  h1{font-size:24px;margin:0 0 4px}.sub{color:var(--muted);margin-bottom:20px}
+  code{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px;background:rgba(127,127,127,.15);padding:1px 4px;border-radius:4px}
+  .flow{display:grid;grid-template-columns:repeat(5,1fr);gap:10px;align-items:stretch}
+  @media (max-width:900px){.flow{grid-template-columns:1fr 1fr}}
+  .stage{border-radius:12px;border:1px solid var(--line);background:var(--card);padding:12px;position:relative}
+  .stage h3{margin:0 0 6px;font-size:14px}
+  .stage .tag{font-size:11px;color:var(--muted)}
+  .topic{display:block;border-left:5px solid;border-radius:8px;padding:8px 10px;margin-top:8px;font-size:13px}
+  .topic b{display:block}
+  .topic span{color:var(--muted);font-size:12px}
+  .a{background:var(--a);border-color:var(--ab)}.b{background:var(--b);border-color:var(--bb)}
+  .c{background:var(--c);border-color:var(--cb)}.d{background:var(--d);border-color:var(--db)}.e{background:var(--e);border-color:var(--eb)}
+  .band{margin-top:14px;border:2px dashed var(--line);border-radius:12px;padding:12px;background:var(--card)}
+  .band h3{margin:0 0 6px;font-size:14px}
+  .row{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+  @media (max-width:900px){.row{grid-template-columns:1fr}}
+  table{border-collapse:collapse;width:100%;font-size:13px;margin-top:18px;background:var(--card)}
+  th,td{border:1px solid var(--line);padding:6px 8px;text-align:left;vertical-align:top}
+  th{background:rgba(127,127,127,.12)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Codex 专题系列总览图</h1>
+  <div class="sub">项目 <code>/home/gem/opencode-workspace/codex</code> · 快照 <code>69231e119b</code> · 12 个专题在一次请求生命周期中的位置</div>
+
+  <div class="flow">
+    <div class="stage">
+      <h3>① 进入</h3><div class="tag">请求从哪里来、交给谁</div>
+      <div class="topic a"><b>任务路由与模型路由</b><span>StartOrSteer / StartIfIdle；Regular·Review·Compact 任务；协作模式；模型/推理/服务等级选择</span></div>
+      <div class="topic e"><b>权限</b><span>权限画像 × 审批策略，随回合捕获</span></div>
+    </div>
+    <div class="stage">
+      <h3>② 组装上下文</h3><div class="tag">模型看到什么</div>
+      <div class="topic b"><b>记忆</b><span>memory_summary 注入 + 按需检索；AGENTS.md</span></div>
+      <div class="topic b"><b>技能</b><span>目录（2% 预算）→ SKILL.md → 资源</span></div>
+      <div class="topic b"><b>插件</b><span>@插件 选择提示；MCP/App/Hook 打包</span></div>
+      <div class="topic c"><b>缓存策略</b><span>只追加历史、稳定 ID、增量 World State</span></div>
+    </div>
+    <div class="stage">
+      <h3>③ 模型调用</h3><div class="tag">怎么请求、怎么容错</div>
+      <div class="topic a"><b>模型调用</b><span>Responses API；WebSocket 增量 + HTTPS 兜底；重试；模型目录</span></div>
+      <div class="topic c"><b>缓存策略</b><span>prompt_cache_key / TTL；turn-state 粘性路由</span></div>
+    </div>
+    <div class="stage">
+      <h3>④ 行动</h3><div class="tag">工具与协作</div>
+      <div class="topic a"><b>工具调用机制</b><span>规划→解析→调度（读写锁）→执行→回写；tool_search；Code Mode</span></div>
+      <div class="topic a"><b>多智能体与协作</b><span>spawn/followup/wait；邮箱；角色；消息板</span></div>
+      <div class="topic e"><b>权限</b><span>execpolicy → 审批 → 沙箱 → 升级重试</span></div>
+    </div>
+    <div class="stage">
+      <h3>⑤ 记录与反馈</h3><div class="tag">留下什么</div>
+      <div class="topic c"><b>可观测</b><span>本地日志库、OTEL、分析、Rollout Trace、doctor/debug</span></div>
+      <div class="topic b"><b>记忆</b><span>离线两阶段提取/整合；引用反馈</span></div>
+    </div>
+  </div>
+
+  <div class="band">
+    <h3>横切：治理与安全（贯穿每一阶段）</h3>
+    <div class="row">
+      <div class="topic d"><b>组织治理</b><span>分层配置 + 托管 requirements（只能收紧）；托管 Hooks；配置服务器</span></div>
+      <div class="topic d"><b>Guardian 自动审查</b><span>可信/不可信证据；风险×授权评分；熔断；人工检查点</span></div>
+      <div class="topic d"><b>纵深防御</b><span>沙箱、受保护路径、网络代理、进程加固、脱敏、身份与设备可信</span></div>
+    </div>
+  </div>
+  <div class="band">
+    <h3>底座：发布工程与运行时</h3>
+    <div class="row">
+      <div class="topic e"><b>构建与 CI</b><span>Bazel（远程缓存）+ Cargo；合并后全量矩阵</span></div>
+      <div class="topic e"><b>发布与分发</b><span>rust-v* tag；规范包；签名；GitHub/R2/npm/brew/winget/DotSlash</span></div>
+      <div class="topic e"><b>运行时</b><span>多调用二进制；daemon；CODEX_HOME 与多个 SQLite；Feature 五阶段</span></div>
+    </div>
+  </div>
+
+  <table>
+    <tr><th>#</th><th>文档</th><th>一句话</th></tr>
+    <tr><td>1</td><td>2026-11-18-Codex工具调用机制分析.md</td><td>五段式工具管线，读写锁并发，BM25 延迟加载</td></tr>
+    <tr><td>2</td><td>2026-11-18-Codex模型调用分析.md</td><td>只用 Responses API；WS 增量 + HTTPS 兜底；数据驱动的模型目录</td></tr>
+    <tr><td>3</td><td>2026-11-18-Codex任务路由与模型路由分析.md</td><td>五层路由；调用方声明意图；专用模型；回合级粘性路由</td></tr>
+    <tr><td>4</td><td>2026-11-18-Codex缓存策略分析.md</td><td>前缀稳定性是架构约束；元数据与执行侧缓存</td></tr>
+    <tr><td>5</td><td>2026-11-18-Codex记忆机制分析.md</td><td>五层记忆；离线两阶段流水线；引用反馈闭环</td></tr>
+    <tr><td>6</td><td>2026-11-18-Codex技能机制分析.md</td><td>三阶段渐进披露；多来源目录；动态选择实验</td></tr>
+    <tr><td>7</td><td>2026-11-18-Codex插件机制分析.md</td><td>插件=组合包；开放清单规范；Marketplace；内部扩展 trait</td></tr>
+    <tr><td>8</td><td>2026-11-18-Codex可观测性分析.md</td><td>按敏感度分通道；关键路径；本地因果追踪</td></tr>
+    <tr><td>9</td><td>2026-11-18-Codex多智能体与协作分析.md</td><td>子 Agent 即完整线程；异步邮箱；角色只收窄</td></tr>
+    <tr><td>10</td><td>2026-11-18-Codex发布工程与运行时分析.md</td><td>双轨构建；规范包；多渠道分发；多调用二进制</td></tr>
+    <tr><td>11</td><td>2026-11-18-Codex权限机制分析.md</td><td>画像 × 审批两维；沙箱兜底、审批升级</td></tr>
+    <tr><td>12</td><td>2026-11-18-Codex治理与安全分析.md</td><td>托管约束；Guardian；纵深防御；提示注入防御</td></tr>
+  </table>
+</div>
+</body>
+</html>

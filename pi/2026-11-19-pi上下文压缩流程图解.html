@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>pi 上下文压缩流程图解</title>
+<style>
+  :root {
+    --bg: #f7f8fa; --card: #ffffff; --ink: #1f2430; --muted: #5d6475; --line: #d5d9e2;
+    --c1: #2f6fdb; --c2: #0f9d7a; --c3: #c2410c; --c4: #7c3aed; --c5: #b45309; --c6: #be185d;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #14171d; --card: #1c2029; --ink: #e6e8ee; --muted: #9aa1b2; --line: #2e3442; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.55 -apple-system, "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif; background: var(--bg); color: var(--ink); }
+  header { padding: 28px 36px 8px; }
+  h1 { margin: 0 0 6px; font-size: 24px; }
+  h2 { margin: 34px 0 12px; font-size: 18px; border-left: 4px solid var(--c3); padding-left: 10px; }
+  .sub, .note { color: var(--muted); }
+  .note { font-size: 12.5px; }
+  main { padding: 0 36px 48px; max-width: 1280px; }
+  code { font-size: 12px; background: rgba(127,127,127,.12); padding: 1px 4px; border-radius: 4px; }
+  table { border-collapse: collapse; width: 100%; background: var(--card); border-radius: 10px; overflow: hidden; }
+  th, td { border-bottom: 1px solid var(--line); padding: 8px 10px; text-align: left; vertical-align: top; }
+  th { background: rgba(194,65,12,.08); }
+  svg text { fill: var(--ink); font-size: 12px; }
+  svg .muted { fill: var(--muted); }
+  .strip { display: flex; gap: 4px; margin: 8px 0 4px; flex-wrap: wrap; }
+  .cell { padding: 8px 10px; border-radius: 6px; border: 1px solid var(--line); background: var(--card); font-size: 12.5px; min-width: 64px; text-align: center; }
+  .cell.sum { background: rgba(194,65,12,.15); border-color: var(--c3); }
+  .cell.keep { background: rgba(15,157,122,.15); border-color: var(--c2); }
+  .cell.drop { opacity: .45; text-decoration: line-through; }
+  .cell.sys { background: rgba(47,111,219,.14); border-color: var(--c1); }
+  .cell.cmp { background: rgba(124,58,237,.16); border-color: var(--c4); }
+  .label { color: var(--muted); font-size: 12px; margin-top: 10px; }
+  .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+  @media (max-width: 900px) { .grid { grid-template-columns: 1fr 1fr; } }
+  .card { background: var(--card); border: 1px solid var(--line); border-top: 4px solid var(--accent, var(--c1)); border-radius: 10px; padding: 10px 12px; }
+  .card b { display: block; margin-bottom: 4px; }
+  .card p { margin: 0; color: var(--muted); font-size: 12.5px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>pi 上下文压缩流程图解</h1>
+  <div class="sub">快照 <code>5a14e69c0</code> · 2026-11-19 · 配套文档：2026-11-19-pi上下文压缩裁剪与管理.md</div>
+</header>
+<main>
+
+<h2>1. 四层收缩手段</h2>
+<div class="grid">
+  <div class="card" style="--accent: var(--c1)"><b>① 源头限流</b><p>read 头截断 / bash 尾截断 2000 行或 50KB；MCP 文本 20KB 中段截断；codemode 1 万 token；图片 2000×2000。全文落临时文件。</p></div>
+  <div class="card" style="--accent: var(--c2)"><b>② context_edit</b><p>追加式省略/替换某条历史；用于失败重试与溢出恢复；分支相对，最新编辑生效。</p></div>
+  <div class="card" style="--accent: var(--c3)"><b>③ compaction</b><p>LLM 结构化摘要旧消息，保留最近约 2 万 token；迭代更新上一份摘要；累计文件列表。</p></div>
+  <div class="card" style="--accent: var(--c4)"><b>④ branch_summary</b><p>/tree 离开分支时摘要被放弃路径，挂到新位置。</p></div>
+</div>
+
+<h2>2. 触发与决策流程</h2>
+<svg viewBox="0 0 1200 470" width="100%" role="img" aria-label="压缩触发流程">
+  <defs><marker id="a" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto"><path d="M0,0 L9,3 L0,6 z" fill="#8a93a6"/></marker></defs>
+  <g stroke="#8a93a6" stroke-width="1.4" fill="none" marker-end="url(#a)">
+    <path d="M190,55 L250,55"/><path d="M190,135 L250,135"/><path d="M190,215 L250,215"/><path d="M190,295 L250,295"/>
+    <path d="M430,55 L520,175"/><path d="M430,135 L520,185"/><path d="M430,215 L520,200"/><path d="M430,295 L520,215"/>
+    <path d="M700,195 L760,195"/>
+    <path d="M880,165 L880,110"/><path d="M880,225 L880,280"/>
+    <path d="M1000,85 L1050,85"/><path d="M1000,305 L1050,305"/>
+    <path d="M190,395 L250,395"/><path d="M430,395 L520,240"/>
+  </g>
+  <g>
+    <rect x="10" y="30" width="180" height="50" rx="10" fill="#2f6fdb" opacity=".12" stroke="#2f6fdb"/><text x="100" y="52" text-anchor="middle">新用户 prompt 之前</text><text x="100" y="69" text-anchor="middle" class="muted">prompt()</text>
+    <rect x="10" y="110" width="180" height="50" rx="10" fill="#2f6fdb" opacity=".12" stroke="#2f6fdb"/><text x="100" y="132" text-anchor="middle">回合之间</text><text x="100" y="149" text-anchor="middle" class="muted">prepareNextTurn</text>
+    <rect x="10" y="190" width="180" height="50" rx="10" fill="#2f6fdb" opacity=".12" stroke="#2f6fdb"/><text x="100" y="212" text-anchor="middle">虚拟模型路由之后</text><text x="100" y="229" text-anchor="middle" class="muted">用物理模型窗口再查</text>
+    <rect x="10" y="270" width="180" height="50" rx="10" fill="#c2410c" opacity=".12" stroke="#c2410c"/><text x="100" y="292" text-anchor="middle">溢出 / 过早 length</text><text x="100" y="309" text-anchor="middle" class="muted">overflow.ts 识别</text>
+    <rect x="10" y="370" width="180" height="50" rx="10" fill="#7c3aed" opacity=".12" stroke="#7c3aed"/><text x="100" y="392" text-anchor="middle">/compact [指令]</text><text x="100" y="409" text-anchor="middle" class="muted">manual</text>
+
+    <rect x="250" y="30" width="180" height="50" rx="10" fill="none" stroke="#8a93a6"/><text x="340" y="60" text-anchor="middle">tokens &gt; window − 16384 ?</text>
+    <rect x="250" y="110" width="180" height="50" rx="10" fill="none" stroke="#8a93a6"/><text x="340" y="140" text-anchor="middle">同上（threshold）</text>
+    <rect x="250" y="190" width="180" height="50" rx="10" fill="none" stroke="#8a93a6"/><text x="340" y="220" text-anchor="middle">同上（routed model）</text>
+    <rect x="250" y="270" width="180" height="50" rx="10" fill="none" stroke="#c2410c"/><text x="340" y="292" text-anchor="middle">追加 context_edit</text><text x="340" y="309" text-anchor="middle" class="muted">省略失败尝试</text>
+    <rect x="250" y="370" width="180" height="50" rx="10" fill="none" stroke="#7c3aed"/><text x="340" y="400" text-anchor="middle">custom instructions</text>
+
+    <rect x="520" y="160" width="180" height="90" rx="10" fill="#b45309" opacity=".12" stroke="#b45309"/><text x="610" y="190" text-anchor="middle">session_before_compact</text><text x="610" y="208" text-anchor="middle" class="muted">扩展可取消</text><text x="610" y="225" text-anchor="middle" class="muted">或提供自定义摘要</text>
+
+    <rect x="760" y="165" width="240" height="60" rx="10" fill="none" stroke="#8a93a6"/><text x="880" y="190" text-anchor="middle">prepareCompaction + compact</text><text x="880" y="208" text-anchor="middle" class="muted">切点 → 序列化 → 摘要（cache none）</text>
+
+    <rect x="760" y="60" width="240" height="50" rx="10" fill="#0f9d7a" opacity=".12" stroke="#0f9d7a"/><text x="880" y="82" text-anchor="middle">成功：追加 CompactionEntry</text><text x="880" y="99" text-anchor="middle" class="muted">session_compact</text>
+    <rect x="760" y="280" width="240" height="50" rx="10" fill="#be185d" opacity=".12" stroke="#be185d"/><text x="880" y="302" text-anchor="middle">失败/取消：不追加</text><text x="880" y="319" text-anchor="middle" class="muted">session_compact_failed</text>
+
+    <rect x="1050" y="60" width="140" height="50" rx="10" fill="none" stroke="#0f9d7a"/><text x="1120" y="82" text-anchor="middle">重建投影</text><text x="1120" y="99" text-anchor="middle" class="muted">溢出时重试一次</text>
+    <rect x="1050" y="280" width="140" height="50" rx="10" fill="none" stroke="#be185d"/><text x="1120" y="302" text-anchor="middle">保留省略编辑</text><text x="1120" y="319" text-anchor="middle" class="muted">不安排内部重试</text>
+  </g>
+</svg>
+<p class="note">token 估算：最后一条有效 assistant usage + 其后消息按“字符/4”（图片 4800 字符）；若最后 usage 早于最近的 context_edit / compaction，则全部重新估算。</p>
+
+<h2>3. 切点与保留区</h2>
+<div class="label">压缩前（keepRecentTokens = 20000，从尾部向前累计）</div>
+<div class="strip">
+  <div class="cell sys">system</div><div class="cell sum">user</div><div class="cell sum">assistant</div><div class="cell sum">toolResult</div>
+  <div class="cell keep">user ← firstKept</div><div class="cell keep">assistant</div><div class="cell keep">toolResult</div><div class="cell keep">toolResult</div><div class="cell keep">assistant</div>
+</div>
+<div class="label">压缩后的会话文件（只追加）</div>
+<div class="strip">
+  <div class="cell sys">system</div><div class="cell">user</div><div class="cell">assistant</div><div class="cell">toolResult</div>
+  <div class="cell">user</div><div class="cell">assistant</div><div class="cell">toolResult</div><div class="cell">toolResult</div><div class="cell">assistant</div><div class="cell cmp">compaction</div>
+</div>
+<div class="label">模型实际看到的</div>
+<div class="strip">
+  <div class="cell sys">system 检查点</div><div class="cell cmp">summary</div><div class="cell keep">user</div><div class="cell keep">assistant</div><div class="cell keep">toolResult</div><div class="cell keep">toolResult</div><div class="cell keep">assistant</div><div class="cell">…新消息</div>
+</div>
+<p class="note">合法切点：user、assistant、bashExecution、custom_message、branch_summary；永不切在 toolResult。单个 user span 超预算时切在 span 内部 assistant 处（split turn），生成“历史摘要 + span 前缀摘要”两份再合并。重复压缩从上一次 firstKeptEntryId 开始，上一份摘要作为 &lt;previous-summary&gt; 迭代更新。</p>
+
+<h2>4. 摘要请求的构造</h2>
+<table>
+  <tr><th>环节</th><th>做法</th></tr>
+  <tr><td>序列化</td><td><code>[User]:</code> / <code>[Assistant]:</code> / <code>[Assistant tool calls]: read(path="…")</code> / <code>[Tool result]:</code>；防止模型把它当成要续写的对话</td></tr>
+  <tr><td>省略</td><td>thinking 块全部省略；工具结果截断到 2000 字符并注明截掉多少</td></tr>
+  <tr><td>系统提示</td><td><code>SUMMARIZATION_SYSTEM_PROMPT</code>；更新时用 <code>UPDATE_SUMMARIZATION_PROMPT</code>；split turn 前缀用 <code>TURN_PREFIX_SUMMARIZATION_PROMPT</code></td></tr>
+  <tr><td>缓存</td><td><code>cacheRetention: "none"</code>（一次性请求不写缓存）</td></tr>
+  <tr><td>输出预算</td><td>模型 maxTokens，必要时缩小以保证输入+输出不超窗口</td></tr>
+  <tr><td>重试</td><td>与普通 turn 共享 <code>retry</code> 预算与退避；事件 <code>summarization_retry_*</code></td></tr>
+  <tr><td>格式</td><td>Goal / Constraints &amp; Preferences / Progress（Done · In Progress · Blocked）/ Key Decisions / Next Steps / Critical Context + &lt;read-files&gt; &lt;modified-files&gt;</td></tr>
+  <tr><td>记录</td><td><code>summary</code>、<code>firstKeptEntryId</code>、<code>tokensBefore</code>、<code>systemMessage</code> 检查点、<code>usage</code>、<code>details</code>（文件列表）、<code>fromHook</code></td></tr>
+</table>
+
+<h2>5. 溢出恢复时间线</h2>
+<svg viewBox="0 0 1200 120" width="100%" role="img" aria-label="溢出恢复时间线">
+  <defs><marker id="b" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto"><path d="M0,0 L9,3 L0,6 z" fill="#8a93a6"/></marker></defs>
+  <line x1="20" y1="60" x2="1180" y2="60" stroke="#8a93a6" stroke-width="1.4" marker-end="url(#b)"/>
+  <g>
+    <circle cx="80" cy="60" r="7" fill="#c2410c"/><text x="80" y="40" text-anchor="middle">overflow 回复</text><text x="80" y="90" text-anchor="middle" class="muted">持久化</text>
+    <circle cx="260" cy="60" r="7" fill="#2f6fdb"/><text x="260" y="40" text-anchor="middle">turn_end</text><text x="260" y="90" text-anchor="middle" class="muted">扩展可见</text>
+    <circle cx="420" cy="60" r="7" fill="#2f6fdb"/><text x="420" y="40" text-anchor="middle">agent_end</text>
+    <circle cx="600" cy="60" r="7" fill="#0f9d7a"/><text x="600" y="40" text-anchor="middle">context_edit 省略</text><text x="600" y="90" text-anchor="middle" class="muted">该次尝试</text>
+    <circle cx="800" cy="60" r="7" fill="#b45309"/><text x="800" y="40" text-anchor="middle">session_before_compact</text><text x="800" y="90" text-anchor="middle" class="muted">reason: overflow, willRetry</text>
+    <circle cx="980" cy="60" r="7" fill="#7c3aed"/><text x="980" y="40" text-anchor="middle">compaction entry</text>
+    <circle cx="1130" cy="60" r="7" fill="#0f9d7a"/><text x="1130" y="40" text-anchor="middle">全新 run 重试</text><text x="1130" y="90" text-anchor="middle" class="muted">仅一次</text>
+  </g>
+</svg>
+
+<h2>6. 配置与扩展点</h2>
+<table>
+  <tr><th>项</th><th>默认</th><th>说明</th></tr>
+  <tr><td><code>compaction.enabled</code></td><td>true</td><td>关闭后 /compact 仍可用；仅全局</td></tr>
+  <tr><td><code>compaction.reserveTokens</code></td><td>16384</td><td>只决定何时触发</td></tr>
+  <tr><td><code>compaction.keepRecentTokens</code></td><td>20000</td><td>保留区大小</td></tr>
+  <tr><td><code>compaction.modelOverrides["provider/id"]</code></td><td>—</td><td>每字段独立回退：模型覆盖 → 普通设置 → 内置默认</td></tr>
+  <tr><td><code>branchSummary.reserveTokens</code> / <code>skipPrompt</code></td><td>16384 / false</td><td>分支摘要</td></tr>
+  <tr><td>Durable <code>backgroundTokens</code></td><td>32768</td><td>距阻塞阈值这么远时后台预先压缩（p2/p3）</td></tr>
+  <tr><td>扩展</td><td colspan="2"><code>session_before_compact</code>、<code>session_compact(_failed)</code>、<code>session_before_tree</code>、<code>context</code>、<code>context_with_system</code>、<code>ctx.compact()</code>、<code>ctx.getContextUsage()</code>；示例 <code>custom-compaction.ts</code>、<code>handoff.ts</code></td></tr>
+</table>
+
+</main>
+</body>
+</html>

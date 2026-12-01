@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Codex 架构图解（2026-11-13）</title>
+<style>
+  :root{
+    --bg:#f7f8fa; --card:#ffffff; --ink:#1f2328; --muted:#5b6370; --line:#d0d7de;
+    --fe:#e8f0fe; --fe-b:#4a7bd8;
+    --as:#fff4e5; --as-b:#d98b1c;
+    --core:#eaf7ee; --core-b:#2f8f4e;
+    --exec:#fdecec; --exec-b:#c2413b;
+    --ext:#f3ecfb; --ext-b:#7b4bc2;
+    --io:#eef2f5; --io-b:#5b6b7a;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{
+      --bg:#0f1115; --card:#171a21; --ink:#e6e8eb; --muted:#9aa3ad; --line:#2d333b;
+      --fe:#16233d; --as:#33240f; --core:#122a1b; --exec:#3a1716; --ext:#251a38; --io:#1b2229;
+    }
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
+  .wrap{max-width:1180px;margin:0 auto;padding:28px 20px 60px}
+  h1{font-size:24px;margin:0 0 4px}
+  .sub{color:var(--muted);margin-bottom:24px}
+  nav{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:20px}
+  nav a{padding:6px 12px;border:1px solid var(--line);border-radius:999px;color:var(--ink);text-decoration:none;background:var(--card)}
+  section{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:20px 22px;margin-bottom:22px}
+  h2{font-size:18px;margin:0 0 6px}
+  .desc{color:var(--muted);margin:0 0 16px}
+  code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12.5px;background:var(--io);padding:1px 5px;border-radius:4px}
+
+  /* 分层架构 */
+  .layer{border-radius:10px;padding:12px 14px;margin:0 0 6px;border-left:5px solid}
+  .layer .t{font-weight:700;margin-bottom:8px}
+  .boxes{display:flex;flex-wrap:wrap;gap:8px}
+  .box{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:8px 10px;min-width:150px;flex:1}
+  .box b{display:block;font-size:13px}
+  .box span{color:var(--muted);font-size:12px}
+  .fe{background:var(--fe);border-color:var(--fe-b)}
+  .as{background:var(--as);border-color:var(--as-b)}
+  .core{background:var(--core);border-color:var(--core-b)}
+  .exec{background:var(--exec);border-color:var(--exec-b)}
+  .ext{background:var(--ext);border-color:var(--ext-b)}
+  .io{background:var(--io);border-color:var(--io-b)}
+  .down{text-align:center;color:var(--muted);font-size:13px;margin:2px 0 6px}
+  .cols{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}
+  @media (max-width:820px){.cols{grid-template-columns:1fr}}
+
+  /* 主循环 */
+  .flow{display:flex;flex-direction:column;align-items:stretch;gap:0}
+  .step{display:flex;gap:12px;align-items:flex-start;border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:var(--card)}
+  .num{flex:0 0 28px;height:28px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:700;color:#fff;background:var(--core-b)}
+  .step .k{font-weight:700}
+  .step .f{color:var(--muted);font-size:12px}
+  .arrow{text-align:center;color:var(--muted);line-height:22px}
+  .loopbox{border:2px dashed var(--core-b);border-radius:12px;padding:12px;margin:4px 0;position:relative}
+  .loopbox .lbl{position:absolute;top:-12px;left:14px;background:var(--card);padding:0 8px;color:var(--core-b);font-weight:700;font-size:13px}
+  .branch{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:6px}
+  @media (max-width:820px){.branch{grid-template-columns:1fr}}
+  .pill{display:inline-block;font-size:11px;padding:1px 8px;border-radius:999px;border:1px solid var(--line);color:var(--muted);margin-left:6px}
+
+  /* 工具管线 */
+  .pipe{display:flex;flex-wrap:wrap;align-items:stretch;gap:0}
+  .pipe .stage{flex:1;min-width:160px;border:1px solid var(--line);border-radius:10px;padding:10px;background:var(--card)}
+  .pipe .sep{display:flex;align-items:center;padding:0 6px;color:var(--muted);font-size:18px}
+  .stage .h{font-weight:700;margin-bottom:4px}
+  .stage ul{margin:4px 0 0 16px;padding:0}
+  .stage li{font-size:12.5px}
+  table{border-collapse:collapse;width:100%;font-size:13px}
+  th,td{border:1px solid var(--line);padding:6px 8px;text-align:left;vertical-align:top}
+  th{background:var(--io)}
+  .legend{display:flex;flex-wrap:wrap;gap:12px;margin-top:10px;color:var(--muted);font-size:12px}
+  .legend i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:4px;vertical-align:-1px;border-left:4px solid}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Codex 架构图解</h1>
+  <div class="sub">项目：<code>/home/gem/opencode-workspace/codex</code> · 快照 <code>69231e119b</code> · 2026-11-13 · 配套文档 <code>2026-11-13-Codex项目Onboarding指南.md</code></div>
+  <nav>
+    <a href="#arch">① 分层架构</a>
+    <a href="#loop">② Agent 主循环</a>
+    <a href="#tool">③ 工具执行管线</a>
+    <a href="#ctx">④ 上下文组装</a>
+    <a href="#map">⑤ 从零 Agent ↔ Codex 对照</a>
+  </nav>
+
+  <!-- ① 分层架构 -->
+  <section id="arch">
+    <h2>① 分层架构</h2>
+    <p class="desc">所有前端都经由 app-server 协议访问 Agent 引擎：TUI / exec 走进程内 typed 通道，IDE / 桌面 App 走 stdio 或 WebSocket JSON-RPC。</p>
+
+    <div class="layer fe">
+      <div class="t">前端 / 入口</div>
+      <div class="boxes">
+        <div class="box"><b>cli</b><span>clap 子命令：codex / exec / review / resume / mcp / sandbox …</span></div>
+        <div class="box"><b>tui</b><span>ratatui 交互界面（51 万行）</span></div>
+        <div class="box"><b>exec</b><span><code>codex exec</code> 非交互 / JSONL 输出</span></div>
+        <div class="box"><b>IDE / 桌面 / 移动端</b><span>外部客户端</span></div>
+        <div class="box"><b>sdk/typescript · sdk/python</b><span>spawn CLI，JSONL 事件</span></div>
+      </div>
+    </div>
+    <div class="down">▼ ClientRequest / ServerNotification</div>
+    <div class="layer as">
+      <div class="t">协议与服务层</div>
+      <div class="boxes">
+        <div class="box"><b>app-server-client</b><span>进程内启动 app-server，typed channel</span></div>
+        <div class="box"><b>app-server</b><span>JSON-RPC v2：thread/* · turn/* · item/* · account/* · config/*</span></div>
+        <div class="box"><b>app-server-daemon / transport</b><span>常驻 / 远程控制，stdio · WS · UDS</span></div>
+        <div class="box"><b>app-server-protocol</b><span>v2 类型，生成 JSON Schema / TS</span></div>
+      </div>
+    </div>
+    <div class="down">▼ Op（SQ） / EventMsg（EQ）</div>
+    <div class="layer core">
+      <div class="t">codex-core：Agent 引擎（52 万行）</div>
+      <div class="boxes">
+        <div class="box"><b>ThreadManager</b><span>创建 / 恢复 / fork / 关闭 Thread</span></div>
+        <div class="box"><b>Session · submission_loop</b><span>消费 Op，至多 1 个活动 Task</span></div>
+        <div class="box"><b>tasks/</b><span>Regular · Review · Compact · UserShell</span></div>
+        <div class="box"><b>session/turn.rs</b><span>run_turn 采样-工具循环</span></div>
+        <div class="box"><b>tools/</b><span>spec_plan · router · registry · parallel · orchestrator</span></div>
+        <div class="box"><b>context/ · context_manager/</b><span>World State · 历史 · 压缩</span></div>
+        <div class="box"><b>agent/</b><span>多 Agent 控制面</span></div>
+        <div class="box"><b>guardian/ · hook_runtime</b><span>自动审查 · Hooks</span></div>
+      </div>
+    </div>
+    <div class="down">▼</div>
+    <div class="cols">
+      <div class="layer exec">
+        <div class="t">执行与安全</div>
+        <div class="boxes">
+          <div class="box"><b>unified_exec</b><span>PTY 持久进程</span></div>
+          <div class="box"><b>sandboxing</b><span>Seatbelt · bwrap/Landlock · Windows</span></div>
+          <div class="box"><b>execpolicy</b><span>prefix_rule 允许/询问/禁止</span></div>
+          <div class="box"><b>exec-server</b><span>远程 / 隔离执行</span></div>
+          <div class="box"><b>network-proxy</b><span>受控出网</span></div>
+        </div>
+      </div>
+      <div class="layer ext">
+        <div class="t">扩展</div>
+        <div class="boxes">
+          <div class="box"><b>codex-mcp · rmcp-client</b><span>MCP 客户端</span></div>
+          <div class="box"><b>skills · plugins</b><span>SKILL.md · 市场</span></div>
+          <div class="box"><b>hooks</b><span>14 种事件</span></div>
+          <div class="box"><b>ext/*</b><span>memories · web-search · goal · guardian …</span></div>
+          <div class="box"><b>code-mode</b><span>V8 运行 JS 编排工具</span></div>
+        </div>
+      </div>
+      <div class="layer io">
+        <div class="t">模型与存储</div>
+        <div class="boxes">
+          <div class="box"><b>codex-api · codex-client</b><span>Responses API：WebSocket（预热复用）/ SSE</span></div>
+          <div class="box"><b>model-provider · models-manager</b><span>OpenAI / Ollama / LM Studio / Bedrock …</span></div>
+          <div class="box"><b>thread-store · rollout</b><span>~/.codex/sessions JSONL</span></div>
+          <div class="box"><b>state</b><span>SQLite 元数据索引</span></div>
+        </div>
+      </div>
+    </div>
+    <div class="legend">
+      <span><i style="border-color:var(--fe-b);background:var(--fe)"></i>前端</span>
+      <span><i style="border-color:var(--as-b);background:var(--as)"></i>协议/服务</span>
+      <span><i style="border-color:var(--core-b);background:var(--core)"></i>引擎</span>
+      <span><i style="border-color:var(--exec-b);background:var(--exec)"></i>执行/安全</span>
+      <span><i style="border-color:var(--ext-b);background:var(--ext)"></i>扩展</span>
+      <span><i style="border-color:var(--io-b);background:var(--io)"></i>模型/存储</span>
+    </div>
+  </section>
+
+  <!-- ② 主循环 -->
+  <section id="loop">
+    <h2>② Agent 主循环（run_turn）</h2>
+    <p class="desc">核心文件：<code>core/src/session/turn.rs</code>、<code>core/src/stream_events_utils.rs</code>、<code>core/src/tools/parallel.rs</code></p>
+    <div class="flow">
+      <div class="step"><div class="num">1</div><div><div class="k">Op::TurnInput 进入 submission_loop</div><div class="f">session/handlers.rs:520 → 启动 RegularTask（tasks/regular.rs）</div></div></div>
+      <div class="arrow">↓</div>
+      <div class="step"><div class="num">2</div><div><div class="k">回合准备</div><div class="f">预采样压缩 · 解析 @mention 的 MCP/插件/skill · capture_step_context · 写入 World State · UserPromptSubmit hooks · 记录用户输入</div></div></div>
+      <div class="arrow">↓</div>
+      <div class="loopbox">
+        <span class="lbl">loop（直到 needs_follow_up = false）</span>
+        <div class="step"><div class="num">3</div><div><div class="k">drain pending input<span class="pill">steer</span></div><div class="f">用户在模型运行中追加的消息写入历史</div></div></div>
+        <div class="arrow">↓</div>
+        <div class="step"><div class="num">4</div><div><div class="k">run_sampling_request → try_run_sampling_request</div><div class="f">build_prompt（base instructions + 历史 + 工具 specs）→ ModelClientSession.stream → ResponseEvent 流；失败按 provider 重试，WebSocket 失败可回退 HTTP</div></div></div>
+        <div class="arrow">↓</div>
+        <div class="step"><div class="num">5</div><div><div class="k">处理流事件</div><div class="f">OutputTextDelta / Reasoning* → 实时推送 UI；OutputItemDone → handle_output_item_done</div></div></div>
+        <div class="branch">
+          <div class="step"><div class="num" style="background:var(--exec-b)">A</div><div><div class="k">是工具调用</div><div class="f">立即 ToolCallRuntime.handle_tool_call，future 入 in_flight（FuturesOrdered）；needs_follow_up = true</div></div></div>
+          <div class="step"><div class="num" style="background:var(--fe-b)">B</div><div><div class="k">是消息 / 推理</div><div class="f">finalize 为 TurnItem 写入历史并发事件</div></div></div>
+        </div>
+        <div class="arrow">↓ Completed</div>
+        <div class="step"><div class="num">6</div><div><div class="k">drain_in_flight</div><div class="f">等待全部工具结果写入历史</div></div></div>
+        <div class="arrow">↓</div>
+        <div class="step"><div class="num">7</div><div><div class="k">后处理判定</div><div class="f">token 超限 + 需继续 → run_auto_compact(MidTurn) 后 continue；需继续 → continue；否则 Stop hooks（可 block 并注入提示继续）→ 可选 PostTurn 压缩 → break</div></div></div>
+      </div>
+      <div class="arrow">↓</div>
+      <div class="step"><div class="num">8</div><div><div class="k">TurnComplete</div><div class="f">返回 last_agent_message，rollout 持久化，事件推送到前端</div></div></div>
+    </div>
+  </section>
+
+  <!-- ③ 工具执行 -->
+  <section id="tool">
+    <h2>③ 工具执行管线</h2>
+    <p class="desc">以 <code>exec_command</code> 为例。核心文件：<code>tools/router.rs</code> → <code>tools/parallel.rs</code> → <code>tools/orchestrator.rs</code> → <code>tools/runtimes/unified_exec.rs</code></p>
+    <div class="pipe">
+      <div class="stage"><div class="h">规划</div><ul><li>spec_plan 生成本步工具集</li><li>Exposure：Direct / Deferred / CodeModeOnly / Hidden</li><li>Deferred 工具经 tool_search 发现</li></ul></div>
+      <div class="sep">→</div>
+      <div class="stage"><div class="h">路由</div><ul><li>router.build_tool_call</li><li>ResponseItem → ToolCall</li><li>registry 查执行器</li></ul></div>
+      <div class="sep">→</div>
+      <div class="stage"><div class="h">并发控制</div><ul><li>RwLock&lt;()&gt;</li><li>可并行工具：读锁</li><li>其它：写锁串行</li></ul></div>
+      <div class="sep">→</div>
+      <div class="stage"><div class="h">审批</div><ul><li>execpolicy 规则</li><li>AskForApproval 策略</li><li>Guardian 自动审查 / 用户确认</li><li>PreToolUse hooks</li></ul></div>
+      <div class="sep">→</div>
+      <div class="stage"><div class="h">沙箱执行</div><ul><li>选择沙箱策略</li><li>首次尝试</li><li>被拒 → 重新审批 → 放宽重试</li></ul></div>
+      <div class="sep">→</div>
+      <div class="stage"><div class="h">回写</div><ul><li>输出截断/格式化</li><li>PostToolUse hooks</li><li>function_call_output 入历史</li><li>TurnDiffTracker 记录改动</li></ul></div>
+    </div>
+  </section>
+
+  <!-- ④ 上下文 -->
+  <section id="ctx">
+    <h2>④ 每次采样的上下文组装</h2>
+    <table>
+      <tr><th>顺序</th><th>内容</th><th>来源</th></tr>
+      <tr><td>1</td><td>Base instructions（系统提示）</td><td><code>protocol/src/prompts/base_instructions/default.md</code>，按模型可替换</td></tr>
+      <tr><td>2</td><td>权限 / 沙箱说明</td><td><code>prompts/templates/permissions/*</code></td></tr>
+      <tr><td>3</td><td>AGENTS.md（项目根 → cwd 逐级拼接，支持 AGENTS.override.md）</td><td><code>core/src/agents_md.rs</code></td></tr>
+      <tr><td>4</td><td>World State 增量（环境、工具、模型、协作模式…）</td><td><code>core/src/context/world_state/*</code></td></tr>
+      <tr><td>5</td><td>Skills / Plugins / Apps 注入</td><td><code>build_skills_and_plugins</code>（turn.rs）</td></tr>
+      <tr><td>6</td><td>对话历史 + 工具输出（或压缩摘要）</td><td><code>context_manager/history.rs</code>、<code>compact*.rs</code></td></tr>
+      <tr><td>7</td><td>tools 列表（Direct 暴露的工具 specs）</td><td><code>tools/spec_plan.rs</code></td></tr>
+    </table>
+    <p class="desc" style="margin-top:10px">调试技巧：<code>codex debug prompt-input "你的问题"</code> 可导出模型实际看到的输入列表。</p>
+  </section>
+
+  <!-- ⑤ 对照 -->
+  <section id="map">
+    <h2>⑤ 从零 Agent ↔ Codex 对照</h2>
+    <table>
+      <tr><th>最小 Agent</th><th>Codex 实现</th><th>增加的工程能力</th></tr>
+      <tr><td>while 循环调用 LLM</td><td><code>run_turn</code></td><td>steer、hooks、三阶段压缩、错误恢复</td></tr>
+      <tr><td>解析 tool_calls</td><td><code>handle_output_item_done</code> + <code>ToolRouter</code></td><td>流式即派发、保序收集、并发锁</td></tr>
+      <tr><td>subprocess 执行命令</td><td><code>unified_exec</code></td><td>PTY 持久会话、沙箱、审批、升级重试</td></tr>
+      <tr><td>写文件</td><td><code>apply_patch</code></td><td>结构化补丁、diff 追踪、审批</td></tr>
+      <tr><td>messages 列表</td><td><code>ContextManager</code></td><td>token 估算、规范化、多模态</td></tr>
+      <tr><td>system prompt</td><td>base + 权限 + AGENTS.md + World State</td><td>增量注入、prompt 缓存友好</td></tr>
+      <tr><td>—</td><td>MCP / Skills / 多 Agent / Guardian / 持久化</td><td>生态、协作、安全、可恢复</td></tr>
+    </table>
+  </section>
+</div>
+</body>
+</html>

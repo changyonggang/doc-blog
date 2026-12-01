@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>devvm 隔离沙箱架构图（2026-11-24）</title>
+<style>
+  body { margin: 0; padding: 24px; background: #f6f7f9; color: #1f2328;
+         font-family: -apple-system, "PingFang SC", "Noto Sans CJK SC", "Microsoft YaHei", sans-serif; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  p.sub { margin: 0 0 16px; color: #57606a; font-size: 13px; }
+  .wrap { background: #fff; border: 1px solid #d0d7de; border-radius: 8px; padding: 12px; overflow-x: auto; }
+  svg text { font-size: 12.5px; fill: #1f2328; }
+  svg .h { font-size: 14px; font-weight: 600; }
+  svg .small { font-size: 11.5px; fill: #444c56; }
+  svg .red { fill: #cf222e; font-weight: 600; }
+  svg .lbl { font-size: 11.5px; fill: #0550ae; }
+  table { border-collapse: collapse; margin-top: 16px; font-size: 13px; background: #fff; }
+  th, td { border: 1px solid #d0d7de; padding: 6px 10px; text-align: left; vertical-align: top; }
+  th { background: #f0f3f6; }
+  code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
+</style>
+</head>
+<body>
+<h1>devvm 隔离沙箱架构图</h1>
+<p class="sub">基线 0.2.0-rc.1。安全边界全部在宿主侧：VM 内的一切（含 root）不可信；读 VM 字节的代理 child 也按“不可信”对待。配套文档：2026-11-24-devvm项目上手与隔离沙箱实现解析.md</p>
+
+<div class="wrap">
+<svg width="1320" height="780" viewBox="0 0 1320 780" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="devvm isolation architecture">
+  <defs>
+    <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#0550ae"/>
+    </marker>
+    <marker id="arrRed" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0,0 L10,5 L0,10 z" fill="#cf222e"/>
+    </marker>
+  </defs>
+
+  <rect x="20" y="40" width="1080" height="720" rx="10" fill="#f8fafc" stroke="#57606a" stroke-width="1.5"/>
+  <text x="36" y="62" class="h">宿主 Host（macOS / Linux，进程均以你的身份运行）</text>
+
+  <path d="M190,100 L190,80 L1215,80 L1215,318" fill="none" stroke="#cf222e" stroke-width="1.6" stroke-dasharray="6 4" marker-end="url(#arrRed)"/>
+  <text x="430" y="74" class="red">✕ 受限档位：VM 直连外网 / 宿主服务 / DNS 均失败（每次启动 self-check 验证）</text>
+
+  <!-- VM -->
+  <rect x="40" y="100" width="340" height="415" rx="8" fill="#fff8e6" stroke="#bf8700" stroke-width="1.5"/>
+  <text x="56" y="124" class="h">项目 VM（独立内核，root 不可信）</text>
+  <rect x="56" y="136" width="308" height="62" rx="6" fill="#fff" stroke="#d4a72c"/>
+  <text x="68" y="156">Coding Agent / npm install / 构建脚本</text>
+  <text x="68" y="174" class="small">Claude Code · Codex · opencode · pi · Cursor</text>
+  <text x="68" y="190" class="small">devcontainer.json 的命令也在这里跑</text>
+
+  <rect x="56" y="208" width="308" height="112" rx="6" fill="#fff" stroke="#d4a72c"/>
+  <text x="68" y="228" class="h" style="font-size:13px">挂载（仅此三类）</text>
+  <text x="68" y="248">• 项目目录 读写（同路径）</text>
+  <text x="80" y="264" class="small">macOS virtiofs /.vol/&lt;dev&gt;/&lt;ino&gt;；Linux 9p</text>
+  <text x="68" y="282">• 共享工具 /mnt/devvm-tools 只读</text>
+  <text x="68" y="300">• agent store 配置目录 只读</text>
+  <text x="68" y="314" class="small">不挂载 $HOME、~/.ssh、~/.aws 等</text>
+
+  <rect x="56" y="330" width="308" height="92" rx="6" fill="#fff" stroke="#d4a72c"/>
+  <text x="68" y="350" class="h" style="font-size:13px">VM 内“便利层”（不是边界）</text>
+  <text x="68" y="368" class="small">HTTP(S)_PROXY 带 VM 密码；装入每 VM CA 证书</text>
+  <text x="68" y="384" class="small">transparent：dnsmasq(无上游)+nftables+socat</text>
+  <text x="68" y="400" class="small">秘密只是占位符（带 VM 专属 salt）</text>
+  <text x="68" y="416" class="small">root 拆掉它们 → 只会“不好用”，不会更开放</text>
+
+  <rect x="56" y="432" width="308" height="70" rx="6" fill="#fff" stroke="#d4a72c"/>
+  <text x="68" y="452" class="h" style="font-size:13px">--clone 模式</text>
+  <text x="68" y="470" class="small">不挂载项目目录，VM 持有自己的 repo 克隆</text>
+  <text x="68" y="488" class="small">宿主 git fetch devvm 取回（ssh 钉死 VM 与 host key）</text>
+
+  <!-- Fence -->
+  <rect x="405" y="100" width="320" height="200" rx="8" fill="#eef6ff" stroke="#0969da" stroke-width="1.5"/>
+  <text x="421" y="124" class="h">网络围栏（在 VM 外部强制）</text>
+  <rect x="419" y="134" width="292" height="74" rx="6" fill="#fff" stroke="#54aeff"/>
+  <text x="429" y="152" style="font-weight:600">macOS：Lima hostagent 置于 Seatbelt 中</text>
+  <text x="429" y="168" class="small">sandbox-exec；deny network-outbound，仅放行</text>
+  <text x="429" y="183" class="small">ssh 端口、代理端口、Lima 目录 unix socket、</text>
+  <text x="429" y="198" class="small">agent 中继；deny bind；关闭 Lima DNS</text>
+  <rect x="419" y="216" width="292" height="74" rx="6" fill="#fff" stroke="#54aeff"/>
+  <text x="429" y="234" style="font-weight:600">Linux：QEMU wrapper（devvm _qemu）</text>
+  <text x="429" y="250" class="small">-netdev user,id=net0,…,restrict=on</text>
+  <text x="429" y="265" class="small">+ guestfwd 192.168.5.4:3128 → _qemu connect</text>
+  <text x="429" y="280" class="small">≤256 并发；参数形状不符 → 拒绝启动 QEMU</text>
+  <path d="M380,200 L403,200" stroke="#0550ae" stroke-width="1.6" marker-end="url(#arr)"/>
+
+  <!-- Child -->
+  <rect x="405" y="335" width="320" height="180" rx="8" fill="#ffebe9" stroke="#cf222e" stroke-width="1.5"/>
+  <text x="421" y="359" class="h">代理 child（devvm _proxy-child）</text>
+  <text x="421" y="377" class="small">读 VM 的每个字节，视为可能被攻破，故沙箱化：</text>
+  <text x="421" y="395">macOS：Seatbelt (deny default)，无任何出站</text>
+  <text x="421" y="413">Linux：no_new_privs + Landlock + seccomp</text>
+  <text x="433" y="429" class="small">仅可写日志目录、Nix cache 中的普通文件</text>
+  <text x="433" y="445" class="small">socket 仅 netlink route；禁 connect/listen/exec</text>
+  <text x="421" y="465">职责：VM 密码 → 规则 → 地址 floor → SNI</text>
+  <text x="421" y="483">→ VM 专属 CA 拦截 → 替换占位符 → 日志</text>
+  <text x="421" y="503" class="small">上限：1024 隧道 / 2048 连接 / header 64KiB</text>
+  <path d="M565,300 L565,333" stroke="#0550ae" stroke-width="1.6" marker-end="url(#arr)"/>
+  <text x="572" y="322" class="lbl">只能到本 VM 代理端口（需密码）</text>
+
+  <!-- Broker -->
+  <rect x="750" y="335" width="330" height="180" rx="8" fill="#e6ffec" stroke="#1a7f37" stroke-width="1.5"/>
+  <text x="766" y="359" class="h">代理 broker（devvm _proxy，不受限）</text>
+  <text x="766" y="379">• 查秘密值（Keychain / 文件），OAuth 刷新</text>
+  <text x="766" y="397">• 登录截获：换 token、存宿主、回占位符</text>
+  <text x="766" y="415">• 代 child 做 DNS 与 TCP，二次判定 floor</text>
+  <text x="766" y="433">• SSH agent 中继：仅 list/sign/session-bind</text>
+  <text x="766" y="451">• link socket、watched 文件、lifeline</text>
+  <text x="766" y="471" class="small">child 只能“按名字”请求本 VM 配置中已有的东西；</text>
+  <text x="766" y="487" class="small">连接建好后 fd 经 SCM_RIGHTS 交给 child，</text>
+  <text x="766" y="503" class="small">数据字节从不经过 broker</text>
+  <path d="M727,425 L748,425" stroke="#0550ae" stroke-width="1.6" marker-start="url(#arr)" marker-end="url(#arr)"/>
+  <text x="728" y="416" class="lbl">帧</text>
+
+  <!-- Host resources -->
+  <rect x="750" y="100" width="330" height="200" rx="8" fill="#fff" stroke="#8c959f" stroke-width="1.5"/>
+  <text x="766" y="124" class="h">宿主资源（VM 触达不到）</text>
+  <text x="766" y="146">• Keychain / ~/.local/share/devvm/secrets</text>
+  <text x="766" y="166">• agent store（真实登录、refresh token）</text>
+  <text x="766" y="186">• 每 VM CA 私钥 run/ca/（600，不出本机）</text>
+  <text x="766" y="206">• ~/.ssh、云凭据、浏览器、其它项目</text>
+  <text x="766" y="226">• devvm 状态目录（700 / 600）</text>
+  <text x="766" y="246">• 其它 VM 的代理（各自独立密码）</text>
+  <text x="766" y="270" class="small">devvm 读 VM 可写的文件一律经 safefile：</text>
+  <text x="766" y="286" class="small">不跟随链接、非阻塞、只收普通文件、限长</text>
+  <path d="M915,335 L915,302" stroke="#0550ae" stroke-width="1.6" marker-end="url(#arr)"/>
+
+  <!-- Internet -->
+  <rect x="1130" y="320" width="175" height="200" rx="40" fill="#f0f3f6" stroke="#57606a" stroke-width="1.5"/>
+  <text x="1158" y="350" class="h">Internet</text>
+  <text x="1144" y="374" class="small">allowlist（默认）：</text>
+  <text x="1144" y="390" class="small">内建 + 秘密 host + 你加的</text>
+  <text x="1144" y="410" class="small">internet：任意公网</text>
+  <text x="1144" y="430" class="small">none：仅 agent/秘密/link</text>
+  <text x="1144" y="450" class="small">open：不受限（无围栏）</text>
+  <text x="1144" y="476" class="small">永不允许：本机地址、</text>
+  <text x="1144" y="492" class="small">私网/链路本地/CGNAT</text>
+  <text x="1144" y="508" class="small">（除非规则显式命名）</text>
+  <path d="M1080,440 L1128,440" stroke="#0550ae" stroke-width="1.6" marker-end="url(#arr)"/>
+  <text x="1086" y="456" class="lbl">代拨</text>
+
+  <!-- .git protection -->
+  <rect x="40" y="540" width="500" height="200" rx="8" fill="#fbefff" stroke="#8250df" stroke-width="1.5"/>
+  <text x="56" y="564" class="h">.git 保护（防“VM 写 hooks/config → 宿主 git 执行”）</text>
+  <text x="56" y="588">macOS：chflags uchg（VM 里的 root 也清不掉）</text>
+  <text x="56" y="610">Linux：_qemu pinned 在新的 user + mount namespace 中</text>
+  <text x="70" y="628" class="small">openat2(RESOLVE_BENEATH|NO_SYMLINKS) → open_tree</text>
+  <text x="70" y="644" class="small">→ mount_setattr(只读) → move_mount，全程基于 fd</text>
+  <text x="70" y="660" class="small">再经 _qemu drop 清空 capability、no_new_privs 后 exec QEMU</text>
+  <text x="70" y="676" class="small">guest 写 → EROFS，改名/删除 → EBUSY；inotify + 每 2 秒重钉</text>
+  <text x="56" y="700">无 userns（如 Ubuntu 23.10+）：退化为 Watch，只报告</text>
+  <text x="56" y="722" class="small">宿主侧 git：禁 fsmonitor/hooks/filters，仅 ssh 协议，清理 GIT_* 变量</text>
+
+  <!-- Control plane -->
+  <rect x="560" y="540" width="520" height="200" rx="8" fill="#fff" stroke="#57606a" stroke-width="1.5"/>
+  <text x="576" y="564" class="h">控制面：devvm CLI（不受限，是你选择运行的程序）</text>
+  <text x="576" y="588">• 启动唯一路径：查 .git → 查 backend 能力 → 起代理 → 起 VM</text>
+  <text x="576" y="608">• self-check：宿主确认 VM 跑在受限启动的进程上 + 直连必失败</text>
+  <text x="590" y="624" class="small">受限启动却能出网 → 停机；非 devvm 启动 → 询问受限重启或停机</text>
+  <text x="576" y="646">• backend Caps：native / emulated(须评审) / none，guard 双检</text>
+  <text x="590" y="662" class="small">缺能力即拒绝，永不静默降级（受限档永不以开放网络启动）</text>
+  <text x="576" y="684">• ssh 条目只信任经 backend 读取的 host key</text>
+  <text x="590" y="700" class="small">ssh 端口取自 17 个浏览器拒绝访问的端口；端口转发只听 127.0.0.1 / ::1</text>
+  <text x="576" y="722" class="small">• 秘密值类型 redact.Secret；运行日志中的密码一律脱敏</text>
+</svg>
+</div>
+
+<table>
+  <tr><th>层</th><th>机制</th><th>防住什么</th><th>残余风险（官方自列）</th></tr>
+  <tr><td>VM 边界</td><td>独立内核；最小挂载；目录身份校验；独立 Lima home</td><td>读取 $HOME/凭据；跨项目访问；目录替换攻击</td><td>Lima / QEMU / vz 自身逃逸；VM 写进项目目录的文件在宿主执行</td></tr>
+  <tr><td>网络围栏</td><td>macOS Seatbelt 包 hostagent；Linux <code>restrict=on</code> + guestfwd；self-check</td><td>绕过代理、DNS 隧道、访问宿主与内网服务</td><td><code>sandbox-exec</code> 已弃用；非 devvm 启动的 VM 不受限（标 unenforced）</td></tr>
+  <tr><td>代理</td><td>broker/child 特权分离；child 沙箱；地址 floor；SNI 校验</td><td>代理 parser 被攻破后横向；DNS rebinding；NAT64/6to4 伪装</td><td>domain fronting；允许的 host 本身可外泄</td></tr>
+  <tr><td>秘密</td><td>占位符 + 出站注入；每 VM CA；登录截获；配置脱敏；agent 中继过滤</td><td>窃取 token / refresh token / SSH key</td><td>VM 仍可“使用”秘密；回显 header 的 host；可铸造短期凭据</td></tr>
+  <tr><td>.git</td><td>chflags uchg / userns 只读 bind / Watch</td><td>hooks、<code>core.fsmonitor</code> 等在宿主执行</td><td>换 <code>.git</code>、加 <code>commondir</code>、新增 submodule 只能事后报告 → 用 <code>--clone</code></td></tr>
+</table>
+</body>
+</html>

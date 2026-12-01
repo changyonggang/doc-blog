@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Codex 上下文压缩流程图解（2026-11-17）</title>
+<style>
+  :root{
+    --bg:#f7f8fa; --card:#fff; --ink:#1f2328; --muted:#5b6370; --line:#d0d7de;
+    --sys:#e8f0fe; --sys-b:#4a7bd8;
+    --user:#eaf7ee; --user-b:#2f8f4e;
+    --tool:#fdecec; --tool-b:#c2413b;
+    --asst:#fff4e5; --asst-b:#d98b1c;
+    --sum:#f3ecfb; --sum-b:#7b4bc2;
+    --gray:#eef2f5; --gray-b:#7a8794;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{ --bg:#0f1115; --card:#171a21; --ink:#e6e8eb; --muted:#9aa3ad; --line:#2d333b;
+      --sys:#16233d; --user:#122a1b; --tool:#3a1716; --asst:#33240f; --sum:#251a38; --gray:#1b2229; }
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
+  .wrap{max-width:1180px;margin:0 auto;padding:28px 20px 60px}
+  h1{font-size:24px;margin:0 0 4px} .sub{color:var(--muted);margin-bottom:20px}
+  nav{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:20px}
+  nav a{padding:6px 12px;border:1px solid var(--line);border-radius:999px;color:var(--ink);text-decoration:none;background:var(--card)}
+  section{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:20px 22px;margin-bottom:22px}
+  h2{font-size:18px;margin:0 0 6px} .desc{color:var(--muted);margin:0 0 16px}
+  code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12.5px;background:var(--gray);padding:1px 5px;border-radius:4px}
+
+  /* 阈值条 */
+  .gauge{position:relative;height:46px;border-radius:8px;overflow:hidden;border:1px solid var(--line);
+    background:linear-gradient(90deg,var(--user) 0 65%,var(--asst) 65% 90%,var(--tool) 90% 95%,var(--gray) 95% 100%)}
+  .mark{position:absolute;top:0;bottom:0;border-left:2px dashed var(--ink)}
+  .mark span{position:absolute;top:4px;left:4px;font-size:12px;white-space:nowrap;font-weight:600}
+  .gl{display:flex;justify-content:space-between;color:var(--muted);font-size:12px;margin-top:4px}
+  .notes{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:14px}
+  @media (max-width:860px){.notes{grid-template-columns:1fr 1fr}}
+  .note{border:1px solid var(--line);border-radius:8px;padding:8px 10px;font-size:12.5px}
+  .note b{display:block;font-size:13px}
+
+  /* 时间线 */
+  .tl{display:grid;grid-template-columns:150px 1fr;gap:0;border-left:3px solid var(--sys-b);margin-left:8px}
+  .tl .t{padding:10px 12px;font-weight:700;position:relative}
+  .tl .t::before{content:"";position:absolute;left:-9px;top:15px;width:14px;height:14px;border-radius:50%;background:var(--sys-b)}
+  .tl .c{padding:10px 12px;border-bottom:1px dashed var(--line)}
+  .tag{display:inline-block;font-size:11px;padding:1px 8px;border-radius:999px;margin-right:6px;border:1px solid}
+  .tag.pre{background:var(--sys);border-color:var(--sys-b)}
+  .tag.mid{background:var(--asst);border-color:var(--asst-b)}
+  .tag.post{background:var(--sum);border-color:var(--sum-b)}
+  .tag.man{background:var(--user);border-color:var(--user-b)}
+  .tag.err{background:var(--tool);border-color:var(--tool-b)}
+
+  /* 历史条 */
+  .hist{display:flex;flex-wrap:wrap;gap:4px;margin:6px 0 2px}
+  .it{padding:4px 8px;border-radius:6px;font-size:12px;border-left:4px solid;white-space:nowrap}
+  .sys{background:var(--sys);border-color:var(--sys-b)} .user{background:var(--user);border-color:var(--user-b)}
+  .tool{background:var(--tool);border-color:var(--tool-b)} .asst{background:var(--asst);border-color:var(--asst-b)}
+  .sum{background:var(--sum);border-color:var(--sum-b)} .gray{background:var(--gray);border-color:var(--gray-b)}
+  .row{display:grid;grid-template-columns:170px 1fr;gap:10px;align-items:start;padding:10px 0;border-top:1px solid var(--line)}
+  .row:first-of-type{border-top:none}
+  .row .h{font-weight:700} .row .h small{display:block;font-weight:400;color:var(--muted)}
+  .legend{display:flex;flex-wrap:wrap;gap:10px;margin-top:10px;font-size:12px;color:var(--muted)}
+
+  /* 决策 */
+  .dec{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px}
+  @media (max-width:860px){.dec{grid-template-columns:1fr}}
+  .card{border:1px solid var(--line);border-radius:10px;padding:12px}
+  .card h3{margin:0 0 6px;font-size:15px}
+  .card ul{margin:4px 0 0 16px;padding:0} .card li{font-size:12.5px}
+  .cond{font-size:12px;color:var(--muted);margin-bottom:6px}
+
+  /* 异步 */
+  .lane{display:grid;grid-template-columns:110px 1fr;gap:8px;align-items:center;margin:6px 0}
+  .lane .n{font-weight:700;font-size:13px}
+  .bar{display:flex;gap:4px;flex-wrap:wrap}
+  .arrow{color:var(--muted);text-align:center;margin:4px 0}
+  table{border-collapse:collapse;width:100%;font-size:13px}
+  th,td{border:1px solid var(--line);padding:6px 8px;text-align:left;vertical-align:top}
+  th{background:var(--gray)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Codex 上下文压缩流程图解</h1>
+  <div class="sub">项目 <code>/home/gem/opencode-workspace/codex</code> · 快照 <code>69231e119b</code> · 配套文档 <code>2026-11-17-Codex上下文压缩裁剪与管理设计分析.md</code></div>
+  <nav>
+    <a href="#gauge">① 阈值</a><a href="#timeline">② 触发时机</a><a href="#strategy">③ 策略选择</a>
+    <a href="#layout">④ 压缩前后的历史</a><a href="#async">⑤ 后台预压缩</a><a href="#trunc">⑥ 裁剪层</a>
+  </nav>
+
+  <section id="gauge">
+    <h2>① Token 阈值（以模型上下文窗口为 100%）</h2>
+    <p class="desc">用量 = 最近一次服务端 total_tokens + 之后新增条目按“字节 ÷ 4”估算。来源：<code>session/context_window.rs</code>、<code>protocol/src/openai_models.rs</code></p>
+    <div class="gauge">
+      <div class="mark" style="left:65%"><span>65% 后台预压缩</span></div>
+      <div class="mark" style="left:90%"><span>90% 自动压缩</span></div>
+      <div class="mark" style="left:95%"><span>95%</span></div>
+    </div>
+    <div class="gl"><span>0%</span><span>100%</span></div>
+    <div class="notes">
+      <div class="note"><b>65% · 后台预压缩</b><code>async_compaction</code> feature（默认关）；阈值可配，取值 1–100</div>
+      <div class="note"><b>90% · 自动压缩线</b>min(<code>model_auto_compact_token_limit</code>, 窗口×90%)</div>
+      <div class="note"><b>95% · 硬上限</b><code>effective_context_window_percent</code>，为系统提示、工具定义和输出预留</div>
+      <div class="note"><b>回合后阈值</b><code>model_post_turn_compact_threshold_percent</code> × 硬上限，默认 0 = 关</div>
+    </div>
+  </section>
+
+  <section id="timeline">
+    <h2>② 一个用户回合内的压缩触发点</h2>
+    <p class="desc">来源：<code>session/turn.rs</code>（<code>run_turn</code>）、<code>tasks/compact.rs</code></p>
+    <div class="tl">
+      <div class="t">回合开始</div>
+      <div class="c"><span class="tag pre">PreTurn</span><b>run_pre_sampling_compact</b><br>
+        ① 换模型：<code>comp_hash</code> 改变 → CompHashChanged；换成更小窗口的模型且已超限 → ModelDownshift（用<b>旧模型</b>压缩）<br>
+        ② 达到 <code>token_limit_reached</code>，或后台结果已就绪 → ContextLimit<br>
+        失败时先保存本轮用户输入，再报错</div>
+      <div class="t">采样循环</div>
+      <div class="c"><span class="tag mid">MidTurn</span>每次采样后，若需要继续（有工具调用或待处理输入）且满足以下任一条件：模型调用了 <code>new_context</code> / 达到上限 / 后台结果就绪 → 压缩后 <code>continue</code>，用户无感</div>
+      <div class="t">模型给出答案</div>
+      <div class="c"><span class="tag post">PostTurn</span>Stop hook 放行后，若配置了回合后阈值、没有待处理输入、且达到阈值或后台结果就绪 → 压缩；失败只记 warning，不影响已完成的回答</div>
+      <div class="t">采样溢出</div>
+      <div class="c"><span class="tag err">兜底</span>普通采样返回 <code>ContextWindowExceeded</code> → 用量标记为整窗口，本轮报错结束 → 下一轮 PreTurn 必然先压缩</div>
+      <div class="t">任意时刻</div>
+      <div class="c"><span class="tag man">Manual</span>TUI <code>/compact</code>、<code>Op::Compact</code>、app-server <code>thread/compact/start</code> → <code>CompactTask</code>（StandaloneTurn）</div>
+    </div>
+  </section>
+
+  <section id="strategy">
+    <h2>③ 策略选择：run_auto_compact / CompactTask</h2>
+    <p class="desc">所有策略都经过 PreCompact / PostCompact hook，都会产生 <code>ContextCompaction</code> 条目</p>
+    <div class="dec">
+      <div class="card">
+        <h3>A. Token Budget 新窗口</h3>
+        <div class="cond">条件：<code>features.token_budget</code> 开启（开发中）</div>
+        <ul>
+          <li><code>start_new_context_window</code>，不调用模型</li>
+          <li>只保留重新渲染的初始上下文和客户端保留项（64k 预算）</li>
+          <li>连续性靠模型自己维护：<code>notes</code> / <code>history</code> / <code>new_context</code> 工具</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h3>B. Remote V2 服务端压缩</h3>
+        <div class="cond">条件：provider 支持（OpenAI / Azure 默认支持）</div>
+        <ul>
+          <li>预裁剪：把超窗口的工具输出换成占位文本</li>
+          <li>历史 + <code>CompactionTrigger</code> → 服务端返回恰好 1 个加密 <code>Compaction</code></li>
+          <li>保留用户消息等，预算 64k，含图片</li>
+          <li>流重试最多 2 次；失败可改用当前模型再试</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h3>C. 本地 LLM 摘要</h3>
+        <div class="cond">条件：其它 provider（Ollama、LM Studio、自定义等）</div>
+        <ul>
+          <li>历史末尾追加 <code>SUMMARIZATION_PROMPT</code>，由模型写交接摘要</li>
+          <li>溢出时删除最旧条目后重试</li>
+          <li>保留最近用户原话，预算 20k</li>
+          <li>摘要加上 <code>SUMMARY_PREFIX</code>（“另一个模型的摘要……”）</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <section id="layout">
+    <h2>④ 压缩前后的历史布局</h2>
+    <p class="desc">关键点：初始上下文<b>重新渲染</b>后插到最后一条真实用户消息之前；工具调用和 assistant 消息不保留</p>
+    <div class="row">
+      <div class="h">压缩前<small>约 90% 窗口</small></div>
+      <div class="hist">
+        <span class="it sys">系统/权限/AGENTS.md</span><span class="it user">用户 1</span><span class="it asst">助手</span>
+        <span class="it tool">tool call</span><span class="it tool">tool output（已截断）</span><span class="it gray">World State Δ</span>
+        <span class="it asst">助手</span><span class="it user">用户 2</span><span class="it tool">tool call</span><span class="it tool">tool output</span>
+        <span class="it tool">……大量工具往返</span><span class="it user">用户 3（steer）</span><span class="it tool">tool output</span>
+      </div>
+    </div>
+    <div class="row">
+      <div class="h">C. 本地摘要后</div>
+      <div class="hist">
+        <span class="it sys">前缀（基础指令）</span><span class="it user">用户 1</span><span class="it user">用户 2</span>
+        <span class="it sys">初始上下文（全量重新渲染）</span><span class="it user">用户 3</span><span class="it sum">SUMMARY_PREFIX + 交接摘要</span>
+      </div>
+    </div>
+    <div class="row">
+      <div class="h">B. Remote V2 后</div>
+      <div class="hist">
+        <span class="it sys">前缀</span><span class="it user">用户 1</span><span class="it user">用户 2</span>
+        <span class="it sys">初始上下文（全量）</span><span class="it user">用户 3</span><span class="it sum">Compaction（加密，不透明）</span>
+      </div>
+    </div>
+    <div class="row">
+      <div class="h">A. Token Budget 后</div>
+      <div class="hist">
+        <span class="it sys">初始上下文（含窗口 ID、guidance）</span><span class="it gray">客户端保留的工具输出/developer 消息</span>
+      </div>
+    </div>
+    <div class="legend">
+      <span class="it sys">系统/上下文</span><span class="it user">用户原话</span><span class="it asst">助手</span>
+      <span class="it tool">工具</span><span class="it sum">摘要/压缩块</span><span class="it gray">其它</span>
+    </div>
+    <p class="desc" style="margin-top:10px">安装后统一调用 <code>replace_compacted_history</code>：<code>history_version += 1</code>，World State 基线置空，写入 <code>RolloutItem::Compacted{replacement_history, window_id…}</code>，resume 从最新检查点重放。</p>
+  </section>
+
+  <section id="async">
+    <h2>⑤ 后台预压缩：按前缀安装</h2>
+    <p class="desc">来源：<code>session/async_compaction.rs</code>、<code>compact_remote_v2_installation.rs</code>、<code>session/mod.rs::replace_compacted_history</code>（Prefix 分支）</p>
+    <div class="lane"><div class="n">t0 快照</div><div class="bar">
+      <span class="it user">用户 1</span><span class="it tool">工具 ×N</span><span class="it asst">助手</span>
+      <span class="it gray">prefix = {generation: v, len: L}</span></div></div>
+    <div class="arrow">↓ 用量 ≥ 65%，后台任务通过 HTTP 发起 V2 压缩；前台继续执行</div>
+    <div class="lane"><div class="n">t1 前台</div><div class="bar">
+      <span class="it user">用户 1</span><span class="it tool">工具 ×N</span><span class="it asst">助手</span>
+      <span class="it tool">新工具调用</span><span class="it tool">新输出</span></div></div>
+    <div class="arrow">↓ 检查点 <code>take_ready</code>：若 generation 仍为 v 且 len ≥ L、auth_owner 未变，则采纳</div>
+    <div class="lane"><div class="n">t2 安装后</div><div class="bar">
+      <span class="it sys">前缀上下文</span><span class="it user">保留的用户消息</span><span class="it sum">Compaction</span>
+      <span class="it sys">初始上下文</span><span class="it tool">新工具调用</span><span class="it tool">新输出（后缀原样保留）</span></div></div>
+    <p class="desc" style="margin-top:10px">采纳后仍超限 → 再做一次前台压缩；同一个 (history_version, model, comp_hash, auth_owner) 只发起一次；会话关闭时取消，已完成的用量仍会计费。</p>
+  </section>
+
+  <section id="trunc">
+    <h2>⑥ 裁剪层一览</h2>
+    <table>
+      <tr><th>位置</th><th>对象</th><th>规则</th></tr>
+      <tr><td>进程输出</td><td>unified_exec</td><td>HeadTailBuffer 1 MiB（头尾各半）；<code>max_output_tokens</code> 默认 10k</td></tr>
+      <tr><td>MCP 返回</td><td>CallToolResult</td><td>序列化后超过字节上限 → 有界预览，保留 is_error</td></tr>
+      <tr><td>写入历史</td><td>Function/Custom 工具输出</td><td><code>truncation_policy</code>（或 <code>tool_output_token_limit</code>）×1.2；保留头尾，中间替换为 <code>…N tokens truncated…</code>，并加 Warning 头；<b>rollout 落盘保留全量</b></td></tr>
+      <tr><td>构造 prompt</td><td>全部历史</td><td>补全缺失输出为 "aborted"（确定性 ID）、删除孤立输出、剥离模型不支持的媒体、不可用图片换成占位</td></tr>
+      <tr><td>远程压缩前</td><td>最新的连续工具输出</td><td>超窗口时替换为 "Output exceeded the available model context and was truncated"</td></tr>
+      <tr><td>本地压缩时</td><td>最旧条目</td><td>压缩请求溢出 → <code>remove_first_item</code>（同时删除配对的调用/输出）后重试</td></tr>
+      <tr><td>压缩后保留</td><td>用户原话等</td><td>从最新往回：本地 20k / 远程 64k；边界条目截断文本并标记“来源不完整”</td></tr>
+    </table>
+  </section>
+</div>
+</body>
+</html>

@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>pi 的 LLM API 适配图解</title>
+<style>
+  :root {
+    --bg: #f7f8fa; --card: #ffffff; --ink: #1f2430; --muted: #5d6475; --line: #d5d9e2;
+    --c1: #2f6fdb; --c2: #0f9d7a; --c3: #c2410c; --c4: #7c3aed; --c5: #b45309; --c6: #be185d;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #14171d; --card: #1c2029; --ink: #e6e8ee; --muted: #9aa1b2; --line: #2e3442; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.55 -apple-system, "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif; background: var(--bg); color: var(--ink); }
+  header { padding: 28px 36px 8px; }
+  h1 { margin: 0 0 6px; font-size: 24px; }
+  h2 { margin: 34px 0 12px; font-size: 18px; border-left: 4px solid var(--c1); padding-left: 10px; }
+  .sub, .note { color: var(--muted); }
+  .note { font-size: 12.5px; }
+  main { padding: 0 36px 48px; max-width: 1320px; }
+  code { font-size: 12px; background: rgba(127,127,127,.12); padding: 1px 4px; border-radius: 4px; }
+  .layer { display: grid; grid-template-columns: 170px 1fr; gap: 12px; margin-bottom: 10px; }
+  .layer .name { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 12px; font-weight: 600; display: flex; flex-direction: column; justify-content: center; }
+  .layer .name small { font-weight: 400; color: var(--muted); }
+  .boxes { display: flex; flex-wrap: wrap; gap: 8px; }
+  .box { background: var(--card); border: 1px solid var(--line); border-top: 4px solid var(--accent, var(--c1)); border-radius: 10px; padding: 10px 12px; min-width: 150px; flex: 1 1 150px; }
+  .box b { display: block; }
+  .box p { margin: 4px 0 0; color: var(--muted); font-size: 12.5px; }
+  .arrow { text-align: center; color: var(--muted); font-size: 18px; margin: 2px 0 8px; }
+  .flow { display: flex; flex-wrap: wrap; }
+  .step { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; flex: 1 1 140px; position: relative; margin: 0 18px 12px 0; }
+  .step::after { content: "→"; position: absolute; right: -16px; top: 50%; transform: translateY(-50%); color: var(--muted); }
+  .step:last-child::after { content: ""; }
+  .step .n { display: inline-block; width: 22px; height: 22px; border-radius: 50%; background: var(--c1); color: #fff; text-align: center; line-height: 22px; font-size: 12px; margin-right: 6px; }
+  .step p { margin: 6px 0 0; color: var(--muted); font-size: 12.5px; }
+  table { border-collapse: collapse; width: 100%; background: var(--card); border-radius: 10px; overflow: hidden; font-size: 13px; }
+  th, td { border-bottom: 1px solid var(--line); padding: 7px 9px; text-align: left; vertical-align: top; }
+  th { background: rgba(47,111,219,.08); }
+  td:first-child { white-space: nowrap; font-weight: 600; }
+</style>
+</head>
+<body>
+<header>
+  <h1>pi 的 LLM API 适配图解</h1>
+  <div class="sub">快照 <code>5a14e69c0</code> · <code>@earendil-works/pi-ai</code> 1.5.2 · 2026-11-24 · 配套：2026-11-24-pi的LLM-API适配机制与协议分析.md</div>
+</header>
+<main>
+
+<h2>1. 三层适配结构</h2>
+<div class="layer">
+  <div class="name">Models 集合<small>models.ts</small></div>
+  <div class="boxes">
+    <div class="box"><b>normalizeContext</b><p>systemPrompt + tools 折进首条 system message</p></div>
+    <div class="box"><b>lazyStream</b><p>同步返回外层流，准备失败转为 error 事件</p></div>
+    <div class="box"><b>applyAuth</b><p>认证解析；header 合并：会话头 → 认证 → 请求 → transformHeaders</p></div>
+    <div class="box"><b>遥测</b><p>pi.ai.request span 与指标</p></div>
+  </div>
+</div>
+<div class="arrow">↓</div>
+<div class="layer">
+  <div class="name">Provider<small>providers/*.ts · createProvider</small></div>
+  <div class="boxes">
+    <div class="box" style="--accent: var(--c2)"><b>43 个内置服务商</b><p>目录 + 认证（API key / OAuth / 环境凭据）</p></div>
+    <div class="box" style="--accent: var(--c2)"><b>dispatch</b><p>单协议，或按 <code>model.api</code> 查 api 字典（Copilot、OpenRouter、OpenCode、Fireworks…）</p></div>
+    <div class="box" style="--accent: var(--c2)"><b>models.json / 扩展</b><p>自定义端点同样经 createProvider 组装</p></div>
+  </div>
+</div>
+<div class="arrow">↓</div>
+<div class="layer">
+  <div class="name">API 实现模块<small>api/*.ts（懒加载）</small></div>
+  <div class="boxes">
+    <div class="box" style="--accent: var(--c3)"><b>streamSimple</b><p>统一选项 → 原生选项：思考映射、maxTokens 夹紧、采样参数</p></div>
+    <div class="box" style="--accent: var(--c3)"><b>transformMessages</b><p>跨模型 thinking 丢弃、工具 ID 规范化、补孤儿结果、丢失败回合</p></div>
+    <div class="box" style="--accent: var(--c3)"><b>buildParams</b><p>协议请求体；onPayload 可替换</p></div>
+    <div class="box" style="--accent: var(--c3)"><b>retryProviderRequest</b><p>408/409/429/5xx；尊重 retry-after 且有上限</p></div>
+    <div class="box" style="--accent: var(--c3)"><b>事件映射</b><p>原生事件 → start / *_delta / *_end / done / error</p></div>
+  </div>
+</div>
+
+<h2>2. 一次 streamSimple 的代码路径</h2>
+<div class="flow">
+  <div class="step"><span class="n">1</span><b>Models.streamSimple</b><p>normalizeContext</p></div>
+  <div class="step"><span class="n">2</span><b>applyAuth</b><p>apiKey · headers · baseUrl · env</p></div>
+  <div class="step"><span class="n">3</span><b>provider.streamSimple</b><p>按 model.api 分派</p></div>
+  <div class="step"><span class="n">4</span><b>lazyApi</b><p>首次 import 协议模块</p></div>
+  <div class="step"><span class="n">5</span><b>api.streamSimple</b><p>buildBaseOptions + 思考映射</p></div>
+  <div class="step"><span class="n">6</span><b>api.stream</b><p>resolveTranscript · buildParams</p></div>
+  <div class="step"><span class="n">7</span><b>发送</b><p>SDK / fetch / WebSocket / AWS</p></div>
+  <div class="step"><span class="n">8</span><b>解析</b><p>原生事件 → pi 事件 → done</p></div>
+</div>
+
+<h2>3. 十种聊天协议一览</h2>
+<table>
+  <tr><th>协议</th><th>端点 / 传输</th><th>认证</th><th>系统提示</th><th>思考</th><th>缓存</th><th>特殊点</th></tr>
+  <tr><td>anthropic-messages</td><td>POST /v1/messages · SSE（自研解析）</td><td>x-api-key / OAuth Bearer（伪装 Claude Code）/ Copilot / WIF</td><td>顶层 system；支持时中途 role:system</td><td>budget_tokens / adaptive + effort / 消息内 effort</td><td>cache_control 断点、1h、消息线程</td><td>inline-tools beta；工具 ID ≤64；strict 工具降级；服务端 fallbacks</td></tr>
+  <tr><td>openai-completions</td><td>POST /chat/completions · SSE · [DONE]</td><td>Bearer</td><td>developer / system 消息</td><td>thinkingFormat 十余种方言</td><td>prompt_cache_key、24h；OpenRouter-Claude 走 cache_control</td><td>compat 自动探测 + 目录覆盖；推理字段多名兼容</td></tr>
+  <tr><td>openai-responses</td><td>POST /responses · 类型化 SSE</td><td>Bearer（识别 ChatGPT 登录）</td><td>developer / system 输入项</td><td>reasoning.effort + 加密推理回放</td><td>prompt_cache_key、retention</td><td>store:false；call_id|item_id；additional_tools、tool_search、configuration_update</td></tr>
+  <tr><td>openai-codex-responses</td><td>/codex/responses · WebSocket 优先，回退 SSE（zstd）</td><td>OAuth JWT + chatgpt-account-id</td><td>instructions 字段</td><td>reasoning.effort</td><td>prompt_cache_key；WS previous_response_id 增量</td><td>originator: pi；会话级 WS 缓存</td></tr>
+  <tr><td>azure-openai-responses</td><td>/openai/v1 · AzureOpenAI SDK</td><td>api-key</td><td>同 Responses</td><td>同 Responses</td><td>prompt_cache_key</td><td>model = 部署名映射</td></tr>
+  <tr><td>google-generative-ai</td><td>:streamGenerateContent · SSE</td><td>API key</td><td>systemInstruction（总是折叠）</td><td>thinkingLevel / thinkingBudget</td><td>隐式，读 cachedContentTokenCount</td><td>thoughtSignature 回传；参数不流式</td></tr>
+  <tr><td>google-vertex</td><td>projects/…/locations/…/publishers/google/models/…</td><td>API key 或 ADC + project + location</td><td>同上</td><td>同上</td><td>同上</td><td>vertexai: true，apiVersion v1</td></tr>
+  <tr><td>bedrock-converse-stream</td><td>/model/{id}/converse-stream · AWS 事件流</td><td>SigV4 / Bearer token</td><td>顶层 system（折叠）</td><td>additionalModelRequestFields 按模型家族</td><td>cachePoint、1h</td><td>自定义头经 Smithy 中间件签名</td></tr>
+  <tr><td>mistral-conversations</td><td>POST /v1/chat/completions · SSE（手写）</td><td>Bearer</td><td>system 消息（折叠）</td><td>reasoning_effort 或 prompt_mode</td><td>prompt_cache_key + x-affinity</td><td>驼峰→下划线；工具 ID 恰 9 位</td></tr>
+  <tr><td>pi-messages</td><td>POST /messages · SSE</td><td>Bearer</td><td>transcript 原样</td><td>直接传 pi 等级</td><td>透传 cacheRetention / sessionId</td><td>请求就是 pi 内部结构；事件就是 pi 事件（Radius）</td></tr>
+</table>
+
+<h2>4. 停止原因归一</h2>
+<table>
+  <tr><th>pi</th><th>anthropic</th><th>completions</th><th>responses</th><th>google</th><th>bedrock</th><th>mistral</th></tr>
+  <tr><td>stop</td><td>end_turn · pause_turn · stop_sequence</td><td>stop · end · null</td><td>completed</td><td>STOP</td><td>end_turn · stop_sequence</td><td>stop</td></tr>
+  <tr><td>length</td><td>max_tokens</td><td>length</td><td>incomplete(max_output_tokens)</td><td>MAX_TOKENS · CONTINUATION</td><td>max_tokens · context_window_exceeded</td><td>length · model_length</td></tr>
+  <tr><td>toolUse</td><td>tool_use</td><td>tool_calls · function_call</td><td>含工具调用</td><td>含 functionCall</td><td>tool_use</td><td>tool_calls</td></tr>
+  <tr><td>error</td><td>refusal · sensitive</td><td>content_filter · 其它</td><td>failed · cancelled · 其它 incomplete</td><td>安全 · 复诵 · 畸形调用</td><td>其它</td><td>error · 其它</td></tr>
+</table>
+
+<h2>5. 非聊天协议</h2>
+<table>
+  <tr><th>协议</th><th>端点</th><th>说明</th></tr>
+  <tr><td>openrouter-images</td><td>chat（modalities）</td><td>图片以 data URL 输入，从 message.images 取回</td></tr>
+  <tr><td>typesafe-system-one</td><td>POST /systemone</td><td>{ state, questions }，图片为 assets</td></tr>
+  <tr><td>cloudflare-workers-ai-system-one</td><td>POST /run</td><td>System One 语义，Cloudflare 信封</td></tr>
+  <tr><td>openai-decisions</td><td>POST /decisions</td><td>{ model, input, questions }，仅 API key</td></tr>
+  <tr><td>llama-cpp-classify</td><td>/tokenize · /apply-template · /completion</td><td>n_predict 1 + n_probs 读下一 token 对数概率</td></tr>
+</table>
+<p class="note">所有协议的思考映射都先查目录 thinkingLevelMap（null 表示不支持），再用协议默认映射。</p>
+
+</main>
+</body>
+</html>

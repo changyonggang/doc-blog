@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>omp 设计原则全景图</title>
+<style>
+  :root { --bg:#f7f8fa; --card:#fff; --ink:#1f2430; --muted:#5d6475; --line:#d5d9e2;
+          --a:#2f6fdb; --b:#0f9d7a; --c:#c2410c; --d:#7c3aed; --e:#b45309; --f:#be185d; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#14171d; --card:#1c2029; --ink:#e6e8ee; --muted:#9aa1b2; --line:#2e3442; } }
+  * { box-sizing:border-box; }
+  body { margin:0; font:14px/1.6 -apple-system,"PingFang SC","Microsoft YaHei","Segoe UI",sans-serif; background:var(--bg); color:var(--ink); }
+  header { padding:28px 36px 6px; } h1 { margin:0 0 6px; font-size:24px; }
+  h2 { margin:30px 0 12px; font-size:18px; border-left:4px solid var(--a); padding-left:10px; }
+  main { padding:0 36px 48px; max-width:1280px; }
+  .sub { color:var(--muted); font-size:13px; }
+  .principles { display:grid; grid-template-columns:repeat(auto-fit,minmax(260px,1fr)); gap:12px; }
+  .p { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px; border-left:5px solid var(--k); }
+  .p .n { font-size:12px; color:var(--muted); } .p h3 { margin:2px 0 6px; font-size:15px; } .p p { margin:0; color:var(--muted); font-size:13px; }
+  .stack { display:flex; flex-direction:column; gap:8px; }
+  .row { display:grid; grid-template-columns:150px 1fr; gap:10px; }
+  .row .l { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:10px; font-weight:600; display:flex; align-items:center; border-left:5px solid var(--k); }
+  .row .r { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:10px 12px; color:var(--muted); }
+  table { border-collapse:collapse; width:100%; background:var(--card); }
+  th, td { border-bottom:1px solid var(--line); padding:8px 10px; text-align:left; vertical-align:top; }
+  th { background:rgba(47,111,219,.08); }
+  .tag { display:inline-block; font-size:12px; padding:1px 7px; border-radius:10px; background:rgba(127,127,127,.12); margin:2px 4px 2px 0; }
+</style>
+</head>
+<body>
+<header>
+  <h1>omp 设计原则全景图</h1>
+  <div class="sub">原理版系列配套图 · 2026-11-19 · 不涉及代码实现</div>
+</header>
+<main>
+
+<h2>1. 七条贯穿全局的原则</h2>
+<div class="principles">
+  <div class="p" style="--k:var(--a)"><div class="n">原则 1</div><h3>Harness 决定上限</h3><p>同一模型，工具格式与交互方式能带来十倍差距；先优化挽具，再怪模型。</p></div>
+  <div class="p" style="--k:var(--b)"><div class="n">原则 2</div><h3>内核极简，策略外置</h3><p>内核只做循环、调度、压缩；产品策略通过回调与事件注入，可嵌入任意宿主。</p></div>
+  <div class="p" style="--k:var(--c)"><div class="n">原则 3</div><h3>差异数据化</h3><p>模型知识写成声明式规则，不写成按名字分支的代码。</p></div>
+  <div class="p" style="--k:var(--d)"><div class="n">原则 4</div><h3>缓存是一等公民</h3><p>任何改写已发送前缀的操作都要先算账；变化以追加方式进入。</p></div>
+  <div class="p" style="--k:var(--e)"><div class="n">原则 5</div><h3>少而通用的接口</h3><p>PR、子智能体输出、技能、记忆都是“路径”；冷门工具按需发现。</p></div>
+  <div class="p" style="--k:var(--f)"><div class="n">原则 6</div><h3>结构化胜过文本</h3><p>结构化交付、带概率的判定、带标记的结果，让下游机械组合与校验。</p></div>
+  <div class="p" style="--k:var(--a)"><div class="n">原则 7</div><h3>默认强大，能力可收窄</h3><p>开箱高效；项目配置只能收紧不能扩权；没人可问就拒绝。</p></div>
+</div>
+
+<h2>2. 分层心智模型</h2>
+<div class="stack">
+  <div class="row"><div class="l" style="--k:var(--a)">入口层</div><div class="r">交互终端 · 单次执行 · 进程间协议 · 编辑器协议 · 嵌入式 SDK —— 同一个引擎，多种外壳</div></div>
+  <div class="row"><div class="l" style="--k:var(--b)">会话层</div><div class="r">持久化会话树 · 重试与回退 · 上下文维护 · 规则护栏 · 记忆 · 审阅者 · 子智能体管理 · 成本闸门</div></div>
+  <div class="row"><div class="l" style="--k:var(--c)">内核层</div><div class="r">采样 → 工具批次 → 再采样 · 并发调度 · 压缩引擎 —— 与产品无关</div></div>
+  <div class="row"><div class="l" style="--k:var(--d)">模型层</div><div class="r">统一流式接口 · 提供商适配 · 凭据与账号 · 声明式模型规则 —— 差异止步于此</div></div>
+  <div class="row"><div class="l" style="--k:var(--e)">扩展层</div><div class="r">内置工具 · 扩展 · 技能/规则 · 外部工具服务器 · 插件市场 · 外部配置兼容 —— 一切能力同一套接口</div></div>
+  <div class="row"><div class="l" style="--k:var(--f)">原生层</div><div class="r">进程内搜索、shell、语法树、隔离、桌面控制 —— 热路径不依赖外部程序</div></div>
+</div>
+
+<h2>3. 12 个主题的核心原则速查</h2>
+<table>
+  <tr><th>主题</th><th>核心原则</th></tr>
+  <tr><td>上下文压缩、裁剪与管理</td><td><span class="tag">分层治理便宜先上</span><span class="tag">历史永不删除</span><span class="tag">可恢复优先</span><span class="tag">缓存感知</span><span class="tag">多方法回退</span><span class="tag">提前准备</span><span class="tag">必须真腾出空间</span><span class="tag">按读者构建</span></td></tr>
+  <tr><td>工具调用机制</td><td><span class="tag">工具即契约</span><span class="tag">少而通用</span><span class="tag">常用常驻冷门按需</span><span class="tag">编辑要指向</span><span class="tag">边生成边准备</span><span class="tag">并行默认</span><span class="tag">插话不打断副作用</span><span class="tag">错误即反馈</span></td></tr>
+  <tr><td>模型调用</td><td><span class="tag">一个入口一种事件流</span><span class="tag">差异是数据</span><span class="tag">配置层叠</span><span class="tag">多凭据亲和</span><span class="tag">故障分类</span><span class="tag">重放必须安全</span><span class="tag">成本一等约束</span></td></tr>
+  <tr><td>任务路由与模型路由</td><td><span class="tag">按用途选模型</span><span class="tag">故障转移就近归属</span><span class="tag">换大窗口优于丢信息</span><span class="tag">判定模型做元决策</span><span class="tag">失败即放行</span><span class="tag">判开放度不判工作量</span><span class="tag">拆分宁漏勿错</span><span class="tag">贵模型想便宜模型做</span></td></tr>
+  <tr><td>缓存策略、记忆</td><td><span class="tag">前缀稳定是约束</span><span class="tag">变化只追加</span><span class="tag">续期算经济账</span><span class="tag">事实戳校验</span><span class="tag">记忆是背景</span><span class="tag">默认按项目隔离</span><span class="tag">写入可靠可撤销</span></td></tr>
+  <tr><td>技能</td><td><span class="tag">渐进式披露</span><span class="tag">技能是被动内容</span><span class="tag">兼容生态零迁移</span><span class="tag">冲突不丢只降级命名</span><span class="tag">目录有边界</span><span class="tag">人写优先</span></td></tr>
+  <tr><td>插件</td><td><span class="tag">没有内置特权</span><span class="tag">一个模块包揽一切</span><span class="tag">通知/闸门/中间件</span><span class="tag">拦截失败即阻止</span><span class="tag">先注册后行动</span><span class="tag">信任显式化</span></td></tr>
+  <tr><td>可观测</td><td><span class="tag">通用标准+领域扩展</span><span class="tag">结构映射执行</span><span class="tag">可选非致命零开销</span><span class="tag">默认不采内容</span><span class="tag">会话即审计</span><span class="tag">本地优先</span><span class="tag">实时可控</span></td></tr>
+  <tr><td>多智能体与协作</td><td><span class="tag">结构化交付</span><span class="tag">隔离而非加锁</span><span class="tag">常驻可唤醒</span><span class="tag">消息不阻塞</span><span class="tag">父请求即授权</span><span class="tag">有限递归</span><span class="tag">状态单一归属</span><span class="tag">第二双眼睛</span><span class="tag">人在环中</span></td></tr>
+  <tr><td>发布工程与运行时</td><td><span class="tag">原生管热路径</span><span class="tag">不依赖外部程序</span><span class="tag">一引擎多外壳</span><span class="tag">组件自带身份</span><span class="tag">全仓一版本</span><span class="tag">只发验证过的产物</span><span class="tag">保护最新版</span></td></tr>
+  <tr><td>权限</td><td><span class="tag">按能力层级授权</span><span class="tag">禁止优先</span><span class="tag">最危险的永远要问</span><span class="tag">记住具体对象</span><span class="tag">无人可问即拒绝</span><span class="tag">项目只能收紧</span><span class="tag">审批不是隔离</span></td></tr>
+  <tr><td>治理与安全</td><td><span class="tag">信任显式化</span><span class="tag">智能体能写的不能授权</span><span class="tag">跑偏那一刻纠正</span><span class="tag">失控有刹车</span><span class="tag">敏感值不进模型</span><span class="tag">凭据集中</span><span class="tag">供应链可验证</span><span class="tag">人对代码负责</span></td></tr>
+</table>
+
+<h2>4. 贯穿所有主题的三条“不变式”</h2>
+<table>
+  <tr><th>不变式</th><th>体现在</th></tr>
+  <tr><td><b>永远可以回去</b>：删除即存档、压缩即追加、改动先预览</td><td>上下文、工具、多智能体、会话树</td></tr>
+  <tr><td><b>优化失败不等于失败</b>：任何自动优化失败都退回原路径</td><td>路由判定、推测执行、缓存续期、可观测、外部工具服务器</td></tr>
+  <tr><td><b>智能体不能给自己扩权</b>：授权来自运营方，项目只能收紧</td><td>权限、路由、治理与安全、插件</td></tr>
+</table>
+</main>
+</body>
+</html>

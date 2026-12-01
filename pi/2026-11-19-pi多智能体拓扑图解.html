@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>pi 多智能体拓扑图解</title>
+<style>
+  :root {
+    --bg: #f7f8fa; --card: #ffffff; --ink: #1f2430; --muted: #5d6475; --line: #d5d9e2;
+    --c1: #2f6fdb; --c2: #0f9d7a; --c3: #c2410c; --c4: #7c3aed; --c5: #b45309; --c6: #be185d;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #14171d; --card: #1c2029; --ink: #e6e8ee; --muted: #9aa1b2; --line: #2e3442; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.55 -apple-system, "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif; background: var(--bg); color: var(--ink); }
+  header { padding: 28px 36px 8px; }
+  h1 { margin: 0 0 6px; font-size: 24px; }
+  h2 { margin: 34px 0 12px; font-size: 18px; border-left: 4px solid var(--c4); padding-left: 10px; }
+  .sub, .note { color: var(--muted); }
+  .note { font-size: 12.5px; }
+  main { padding: 0 36px 48px; max-width: 1280px; }
+  code { font-size: 12px; background: rgba(127,127,127,.12); padding: 1px 4px; border-radius: 4px; }
+  table { border-collapse: collapse; width: 100%; background: var(--card); border-radius: 10px; overflow: hidden; }
+  th, td { border-bottom: 1px solid var(--line); padding: 8px 10px; text-align: left; vertical-align: top; }
+  th { background: rgba(124,58,237,.08); }
+  svg text { fill: var(--ink); font-size: 12px; }
+  svg .muted { fill: var(--muted); }
+  .tiers { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+  @media (max-width: 1000px) { .tiers { grid-template-columns: 1fr 1fr; } }
+  .card { background: var(--card); border: 1px solid var(--line); border-top: 4px solid var(--accent, var(--c1)); border-radius: 10px; padding: 10px 12px; }
+  .card b { display: block; margin-bottom: 4px; }
+  .card p, .card li { color: var(--muted); font-size: 12.5px; }
+  .card ul { margin: 4px 0 0 16px; padding: 0; }
+</style>
+</head>
+<body>
+<header>
+  <h1>pi 多智能体拓扑图解</h1>
+  <div class="sub">快照 <code>5a14e69c0</code> · 2026-11-19 · 配套文档：2026-11-19-pi多智能体与协作.md</div>
+</header>
+<main>
+
+<h2>1. 三层能力分布</h2>
+<div class="tiers">
+  <div class="card" style="--accent: var(--c1)"><b>CLI 内核</b><p>不内置子 agent。提供可编排接口：</p><ul><li>SDK <code>createAgentSession()</code></li><li>RPC <code>--mode rpc</code></li><li>JSON <code>--mode json</code> / print <code>-p</code></li><li>进程标记 <code>PI_CODING_AGENT</code></li></ul></div>
+  <div class="card" style="--accent: var(--c2)"><b>CLI 扩展 <code>subagent/</code></b><ul><li>子进程 <code>pi --mode json -p --no-session</code></li><li>single / parallel（≤8，并发 4）/ chain（<code>{previous}</code>）</li><li>agent = Markdown（tools、model、系统提示）</li><li>项目 agent 需显式开启 + 确认</li></ul></div>
+  <div class="card" style="--accent: var(--c3)"><b>pi-durable</b><ul><li>任务拥有的子会话（ownership）</li><li>子任务 allSettled / failFast / any</li><li>停泊等待（信号、时间、子任务）</li><li>崩溃可恢复、任务图可观察</li></ul></div>
+  <div class="card" style="--accent: var(--c4)"><b>p2 / p3 应用</b><ul><li><code>subagents</code> 常驻子 agent（独立模型/工具/location）</li><li><code>tools.agent()</code> 一次性 agent + JSON Schema</li><li>codemode 工作流（扇出 + 对抗验证）</li><li>多人、分享、Discord、审批</li></ul></div>
+</div>
+
+<h2>2. CLI 扩展：子进程拓扑</h2>
+<svg viewBox="0 0 1200 290" width="100%" role="img" aria-label="subagent 子进程拓扑">
+  <defs><marker id="a" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto"><path d="M0,0 L9,3 L0,6 z" fill="#8a93a6"/></marker></defs>
+  <g stroke="#8a93a6" stroke-width="1.4" fill="none" marker-end="url(#a)">
+    <path d="M260,145 L380,60"/><path d="M260,145 L380,145"/><path d="M260,145 L380,230"/>
+    <path d="M660,145 L760,145"/><path d="M900,145 L960,145"/><path d="M1060,145 L1120,145"/>
+  </g>
+  <g>
+    <rect x="20" y="105" width="240" height="80" rx="12" fill="#2f6fdb" opacity=".12" stroke="#2f6fdb"/>
+    <text x="140" y="135" text-anchor="middle">父 pi 会话</text><text x="140" y="153" text-anchor="middle" class="muted">subagent 工具调用</text><text x="140" y="170" text-anchor="middle" class="muted">Ctrl+C 传播终止</text>
+    <rect x="380" y="30" width="280" height="60" rx="10" fill="#0f9d7a" opacity=".12" stroke="#0f9d7a"/>
+    <text x="520" y="55" text-anchor="middle">pi --mode json -p --no-session</text><text x="520" y="73" text-anchor="middle" class="muted">scout（haiku，只读）</text>
+    <rect x="380" y="115" width="280" height="60" rx="10" fill="#0f9d7a" opacity=".12" stroke="#0f9d7a"/>
+    <text x="520" y="140" text-anchor="middle">pi --mode json -p --no-session</text><text x="520" y="158" text-anchor="middle" class="muted">planner / reviewer</text>
+    <rect x="380" y="200" width="280" height="60" rx="10" fill="#0f9d7a" opacity=".12" stroke="#0f9d7a"/>
+    <text x="520" y="225" text-anchor="middle">pi --mode json -p --no-session</text><text x="520" y="243" text-anchor="middle" class="muted">worker（全工具）</text>
+    <text x="760" y="110" class="muted">chain 模式：</text>
+    <rect x="760" y="120" width="140" height="50" rx="10" fill="none" stroke="#8a93a6"/><text x="830" y="150" text-anchor="middle">scout</text>
+    <rect x="960" y="120" width="100" height="50" rx="10" fill="none" stroke="#8a93a6"/><text x="1010" y="150" text-anchor="middle">planner</text>
+    <rect x="1120" y="120" width="70" height="50" rx="10" fill="none" stroke="#8a93a6"/><text x="1155" y="150" text-anchor="middle">worker</text>
+    <text x="760" y="200" class="muted">上一步输出替换 {previous}；每任务输出上限 50KB</text>
+    <text x="760" y="220" class="muted">结果显示 turns、tokens、cost、上下文用量</text>
+  </g>
+</svg>
+<p class="note">隔离：独立上下文窗口与进程；共享文件系统与凭据。多个 pi 会话共享 cwd 时，AGENTS.md 的 Git 纪律（只 add 自己的文件、禁止 stash/reset --hard）就是协作协议。</p>
+
+<h2>3. pi-durable：持久任务树</h2>
+<svg viewBox="0 0 1200 360" width="100%" role="img" aria-label="durable 拥有关系">
+  <g stroke="#8a93a6" stroke-width="1.4" fill="none">
+    <path d="M200,75 L200,105"/><path d="M200,155 L200,185"/><path d="M200,235 L200,265"/>
+    <path d="M330,290 L470,290"/><path d="M600,265 L600,235"/><path d="M600,185 L600,155"/>
+    <path d="M730,130 L860,130"/><path d="M730,210 L860,250"/>
+  </g>
+  <g>
+    <rect x="70" y="25" width="260" height="50" rx="10" fill="#2f6fdb" opacity=".12" stroke="#2f6fdb"/><text x="200" y="48" text-anchor="middle">root conversation</text><text x="200" y="65" text-anchor="middle" class="muted">ownerless · pi.inbox 排队 steer / follow-up</text>
+    <rect x="70" y="105" width="260" height="50" rx="10" fill="#0f9d7a" opacity=".12" stroke="#0f9d7a"/><text x="200" y="128" text-anchor="middle">pi.generation 任务</text><text x="200" y="145" text-anchor="middle" class="muted">调用模型；拥有本轮工具任务并等待</text>
+    <rect x="70" y="185" width="260" height="50" rx="10" fill="#0f9d7a" opacity=".12" stroke="#0f9d7a"/><text x="200" y="208" text-anchor="middle">pi.tool 任务：subagent</text><text x="200" y="225" text-anchor="middle" class="muted">replay: safe · requestId 固定</text>
+    <rect x="70" y="265" width="260" height="50" rx="10" fill="#c2410c" opacity=".12" stroke="#c2410c"/><text x="200" y="288" text-anchor="middle">tx.createConversation</text><text x="200" y="305" text-anchor="middle" class="muted">ownership: { kind: "task", taskId }</text>
+
+    <rect x="470" y="265" width="260" height="50" rx="10" fill="#7c3aed" opacity=".12" stroke="#7c3aed"/><text x="600" y="288" text-anchor="middle">child conversation</text><text x="600" y="305" text-anchor="middle" class="muted">configure：更便宜的模型、移除 Subagent 扩展</text>
+    <rect x="470" y="185" width="260" height="50" rx="10" fill="#7c3aed" opacity=".12" stroke="#7c3aed"/><text x="600" y="208" text-anchor="middle">child pi.generation</text><text x="600" y="225" text-anchor="middle" class="muted">独立 transcript、独立 pi.provider sessionId</text>
+    <rect x="470" y="105" width="260" height="50" rx="10" fill="#7c3aed" opacity=".12" stroke="#7c3aed"/><text x="600" y="128" text-anchor="middle">child pi.tool ×n</text><text x="600" y="145" text-anchor="middle" class="muted">可再派任务（若未被移除）</text>
+
+    <rect x="860" y="100" width="320" height="60" rx="10" fill="none" stroke="#0f9d7a"/><text x="1020" y="125" text-anchor="middle">前台（例 21）：await submit().wait()</text><text x="1020" y="143" text-anchor="middle" class="muted">UI 经 details.conversationId 挂接子会话</text>
+    <rect x="860" y="220" width="320" height="60" rx="10" fill="none" stroke="#b45309"/><text x="1020" y="245" text-anchor="middle">停泊（例 43）：notify + sleep(SubmissionSettled)</text><text x="1020" y="263" text-anchor="middle" class="muted">等待期间不占进程，崩溃重启后继续</text>
+  </g>
+  <text x="70" y="345" class="muted">规则：中止调用 ⇒ 中止子会话；父只在子空闲后才空闲；background 任务是边界（例 22：后台 anchor + reporter 以 follow-up 回帖）；中止自底向上。</text>
+</svg>
+
+<h2>4. 生命周期与结果回传</h2>
+<table>
+  <tr><th>模式</th><th>创建</th><th>等待</th><th>结果回传</th><th>中止</th><th>崩溃</th></tr>
+  <tr><td>CLI subagent</td><td>spawn 子进程</td><td>解析 JSON 事件流</td><td>工具结果文本（≤50KB）</td><td>Ctrl+C 杀进程</td><td>丢失（--no-session）</td></tr>
+  <tr><td>Durable 前台</td><td>工具内 <code>createConversation</code></td><td><code>submission.wait()</code></td><td>工具结果</td><td>级联中止</td><td>replay-safe 重跑复用同一子会话</td></tr>
+  <tr><td>Durable 后台</td><td>后台 anchor 任务拥有</td><td>不阻塞父</td><td>reporter 任务把答案作为 follow-up 提交给父</td><td>需 <code>abort({ background: true })</code></td><td>requestId 去重</td></tr>
+  <tr><td>Durable 停泊</td><td>submit + <code>notify</code></td><td><code>sleep</code> 在信号上</td><td>信号值 = 子提交结算记录</td><td>cancel 处理器</td><td>不跑工具代码，直接继续等待</td></tr>
+  <tr><td>子任务</td><td><code>tx.createTask(..., ownership)</code></td><td><code>waiting</code>：allSettled / failFast / any</td><td><code>runtime.outcomes()</code></td><td>自底向上</td><td>从检查点继续</td></tr>
+  <tr><td>p2 一次性 agent</td><td>codemode <code>tools.agent()</code></td><td>脚本 await</td><td>JSON 解析 + schema 校验，失败最多 3 次</td><td>归工具任务所有，级联</td><td>重跑时重新挂接</td></tr>
+  <tr><td>p2 常驻 subagent</td><td><code>subagents</code> 插件</td><td>spawn / message / wait / stop / list</td><td>follow-up 回帖</td><td>stop</td><td>持久，随会话导出</td></tr>
+</table>
+
+<h2>5. 工作流模式（p2 <code>docs/workflows.md</code>）</h2>
+<svg viewBox="0 0 1200 210" width="100%" role="img" aria-label="扇出加对抗验证">
+  <defs><marker id="b" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto"><path d="M0,0 L9,3 L0,6 z" fill="#8a93a6"/></marker></defs>
+  <g stroke="#8a93a6" stroke-width="1.4" fill="none" marker-end="url(#b)">
+    <path d="M190,105 L290,45"/><path d="M190,105 L290,105"/><path d="M190,105 L290,165"/>
+    <path d="M470,45 L590,45"/><path d="M470,105 L590,105"/><path d="M470,165 L590,165"/>
+    <path d="M770,45 L890,100"/><path d="M770,105 L890,105"/><path d="M770,165 L890,110"/>
+  </g>
+  <g>
+    <rect x="10" y="80" width="180" height="50" rx="10" fill="#2f6fdb" opacity=".12" stroke="#2f6fdb"/><text x="100" y="102" text-anchor="middle">codemode 脚本</text><text x="100" y="119" text-anchor="middle" class="muted">计划在脚本变量里</text>
+    <rect x="290" y="20" width="180" height="50" rx="10" fill="#0f9d7a" opacity=".12" stroke="#0f9d7a"/><text x="380" y="50" text-anchor="middle">reviewer: server</text>
+    <rect x="290" y="80" width="180" height="50" rx="10" fill="#0f9d7a" opacity=".12" stroke="#0f9d7a"/><text x="380" y="110" text-anchor="middle">reviewer: worker</text>
+    <rect x="290" y="140" width="180" height="50" rx="10" fill="#0f9d7a" opacity=".12" stroke="#0f9d7a"/><text x="380" y="170" text-anchor="middle">reviewer: …</text>
+    <rect x="590" y="20" width="180" height="50" rx="10" fill="#c2410c" opacity=".12" stroke="#c2410c"/><text x="680" y="42" text-anchor="middle">verifier</text><text x="680" y="59" text-anchor="middle" class="muted">异构模型 · 要求反驳</text>
+    <rect x="590" y="80" width="180" height="50" rx="10" fill="#c2410c" opacity=".12" stroke="#c2410c"/><text x="680" y="110" text-anchor="middle">verifier</text>
+    <rect x="590" y="140" width="180" height="50" rx="10" fill="#c2410c" opacity=".12" stroke="#c2410c"/><text x="680" y="170" text-anchor="middle">verifier</text>
+    <rect x="890" y="80" width="290" height="50" rx="10" fill="#7c3aed" opacity=".12" stroke="#7c3aed"/><text x="1035" y="102" text-anchor="middle">只返回 confirmed 汇总</text><text x="1035" y="119" text-anchor="middle" class="muted">计数 + 保留结果进入主上下文</text>
+  </g>
+</svg>
+<p class="note">其他模式：草稿 + 裁判、修复直到检查通过、搜索直到没有新发现。实践：小 schema（required/enum/maxItems/maxLength）、每个调用 <code>.catch</code> 隔离失败、只授予必要工具、限制扇出与轮数、宽阶段用便宜模型、裁判用强模型。</p>
+
+<h2>6. 与人的协作（p2 / p3）</h2>
+<table>
+  <tr><th>能力</th><th>说明</th></tr>
+  <tr><td>多端同步</td><td>Web / TUI / macOS 外壳打开同一会话，Chord 文档实时同步</td></tr>
+  <tr><td>分享与访客</td><td>owner 分享会话给访客（读/读写）；访客不能管理 Provider、上传密钥</td></tr>
+  <tr><td>Discord</td><td>频道 @bot 唤醒会话，读取上次 turn 以来的消息，在沙箱工作并回帖</td></tr>
+  <tr><td>questions</td><td>登录码、工具审批、模型向在场者提问——统一为“等待一人或多人的回答”</td></tr>
+  <tr><td>locks</td><td>锁注册表与层级；锁定/共享会话中 agent 能力受限</td></tr>
+  <tr><td>远程环境</td><td>pi-env：子 agent 的工具在 SSH 远端执行，存储与凭据留本地</td></tr>
+</table>
+
+</main>
+</body>
+</html>

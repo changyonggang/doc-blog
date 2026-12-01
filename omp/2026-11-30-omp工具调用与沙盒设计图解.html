@@ -1,0 +1,552 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>omp 工具调用机制与安全沙盒 · 图解</title>
+<style>
+  :root { --bg:#f7f8fa; --card:#fff; --ink:#1f2430; --muted:#5d6475; --line:#d5d9e2;
+          --a:#2f6fdb; --b:#0f9d7a; --c:#c2410c; --d:#7c3aed; --e:#b45309; --f:#be185d; --g:#0891b2;
+          --bad:#dc2626; --warn:#d97706; --ok:#059669; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#14171d; --card:#1c2029; --ink:#e6e8ee; --muted:#9aa1b2; --line:#2e3442;
+            --a:#5b8ef0; --b:#2ec39d; --c:#f17a4a; --d:#a78bfa; --e:#e0a83c; --f:#f472b6; --g:#22d3ee;
+            --bad:#f87171; --warn:#fbbf24; --ok:#34d399; }
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; font:14px/1.65 -apple-system,"PingFang SC","Microsoft YaHei","Segoe UI",sans-serif;
+         background:var(--bg); color:var(--ink); }
+  header { padding:28px 36px 4px; max-width:1300px; margin:0 auto; }
+  h1 { margin:0 0 6px; font-size:24px; }
+  .sub { color:var(--muted); font-size:13px; }
+  main { padding:0 36px 60px; max-width:1300px; margin:0 auto; }
+  h2 { margin:34px 0 12px; font-size:18px; border-left:4px solid var(--a); padding-left:10px; }
+  h3 { margin:18px 0 8px; font-size:15px; }
+  .fig { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px 16px; overflow-x:auto; }
+  .fig svg { display:block; margin:0 auto; max-width:100%; height:auto; }
+  .cap { color:var(--muted); font-size:12.5px; margin-top:8px; }
+  table { border-collapse:collapse; width:100%; background:var(--card); font-size:13px; }
+  th, td { border-bottom:1px solid var(--line); padding:8px 10px; text-align:left; vertical-align:top; }
+  th { background:rgba(47,111,219,.08); font-weight:600; }
+  code, .mono { font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-size:12px; }
+  .tag { display:inline-block; font-size:11.5px; padding:1px 7px; border-radius:10px; background:rgba(127,127,127,.14); margin:1px 3px 1px 0; white-space:nowrap; }
+  .t-bad { background:rgba(220,38,38,.14); color:var(--bad); }
+  .t-warn { background:rgba(217,119,6,.16); color:var(--warn); }
+  .t-ok { background:rgba(5,150,105,.14); color:var(--ok); }
+  .note { border-left:4px solid var(--warn); background:rgba(217,119,6,.08); padding:10px 14px; border-radius:0 8px 8px 0; margin:14px 0; font-size:13px; }
+  .grid2 { display:grid; grid-template-columns:repeat(auto-fit,minmax(300px,1fr)); gap:12px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>omp 工具调用机制与安全沙盒 · 图解</h1>
+  <div class="sub">配套文档：<span class="mono">2026-11-30-omp工具调用机制-代码实现与安全沙盒设计.md</span> · 依据 oh-my-pi 快照 <span class="mono">b279532036</span>（v18.22.2）</div>
+</header>
+<main>
+
+<!-- ============ 1 ============ -->
+<h2>1. 主干：一次工具调用的七个阶段</h2>
+<div class="fig">
+<svg viewBox="0 0 1000 700" role="img" aria-label="工具调用七阶段主干">
+  <defs>
+    <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="currentColor"/>
+    </marker>
+  </defs>
+  <g font-family="-apple-system,PingFang SC,Microsoft YaHei,sans-serif">
+
+    <!-- 1 -->
+    <rect x="30" y="20" width="940" height="70" rx="10" fill="rgba(47,111,219,.10)" stroke="#2f6fdb" stroke-width="1.5"/>
+    <circle cx="66" cy="55" r="17" fill="#2f6fdb"/><text x="66" y="60" fill="#fff" font-size="14" text-anchor="middle" font-weight="700">1</text>
+    <text x="96" y="49" font-size="15" font-weight="700">装配 · 决定有哪些工具</text>
+    <text x="96" y="72" font-size="12.5" opacity=".78">BUILTIN_TOOL_NAMES 常量表（29 个 + 隐藏 3 个）· 每个工具强制自带帮助与默认状态 · loadMode 常驻 / 按需发现</text>
+    <text x="956" y="55" font-size="11.5" text-anchor="end" opacity=".7" font-family="monospace">builtin-names.ts:3/:40/:78</text>
+
+    <!-- 2 -->
+    <rect x="30" y="115" width="940" height="70" rx="10" fill="rgba(15,157,122,.10)" stroke="#0f9d7a" stroke-width="1.5"/>
+    <circle cx="66" cy="150" r="17" fill="#0f9d7a"/><text x="66" y="155" fill="#fff" font-size="14" text-anchor="middle" font-weight="700">2</text>
+    <text x="96" y="144" font-size="15" font-weight="700">呈现 · schema 与意图字段</text>
+    <text x="96" y="167" font-size="12.5" opacity=".78">注入意图字段 i → 执行前剥离；normalizeTools 保证工具 schema 逐字节稳定（缓存前缀）</text>
+    <text x="956" y="150" font-size="11.5" text-anchor="end" opacity=".7" font-family="monospace">agent-loop.ts:1016/:1082/:1114/:1120</text>
+
+    <!-- 3 -->
+    <rect x="30" y="210" width="940" height="70" rx="10" fill="rgba(8,145,178,.10)" stroke="#0891b2" stroke-width="1.5"/>
+    <circle cx="66" cy="245" r="17" fill="#0891b2"/><text x="66" y="250" fill="#fff" font-size="14" text-anchor="middle" font-weight="700">3</text>
+    <text x="96" y="239" font-size="15" font-weight="700">流式解析 · 收敛成一套事件</text>
+    <text x="96" y="262" font-size="12.5" opacity=".78">各家提供商的工具调用流在 pi-ai 收敛为 toolcall_start / delta / end；openArgStream 支持边流边准备</text>
+    <text x="956" y="245" font-size="11.5" text-anchor="end" opacity=".7" font-family="monospace">packages/ai → streamSimple</text>
+
+    <!-- 4 -->
+    <rect x="30" y="305" width="940" height="70" rx="10" fill="rgba(124,58,237,.10)" stroke="#7c3aed" stroke-width="1.5"/>
+    <circle cx="66" cy="340" r="17" fill="#7c3aed"/><text x="66" y="345" fill="#fff" font-size="14" text-anchor="middle" font-weight="700">4</text>
+    <text x="96" y="334" font-size="15" font-weight="700">准备 · 把"模型说的"变成"可执行的调用"</text>
+    <text x="96" y="357" font-size="12.5" opacity=".78">唯一化 toolCallId → 解析工具（找不到就给建议并作为错误结果回给模型）→ 参数校验 → beforeToolCall → 扩展改写 effectiveParams</text>
+    <text x="956" y="340" font-size="11.5" text-anchor="end" opacity=".7" font-family="monospace">prepareToolCallDispatch:3163</text>
+
+    <!-- 5 -->
+    <rect x="30" y="400" width="940" height="70" rx="10" fill="rgba(180,83,9,.10)" stroke="#b45309" stroke-width="1.5"/>
+    <circle cx="66" cy="435" r="17" fill="#b45309"/><text x="66" y="440" fill="#fff" font-size="14" text-anchor="middle" font-weight="700">5</text>
+    <text x="96" y="429" font-size="15" font-weight="700">调度 · 并发水位线</text>
+    <text x="96" y="452" font-size="12.5" opacity=".78">shared 与 exclusive 分段；shared 写需等更早的写落地（earlierEffectsSettled）；推测执行领结果；软中断让可中断工具提前收尾</text>
+    <text x="956" y="435" font-size="11.5" text-anchor="end" opacity=".7" font-family="monospace">executeToolCalls:3338 · 水位 :3956–3999</text>
+
+    <!-- 6 -->
+    <rect x="30" y="495" width="940" height="70" rx="10" fill="rgba(194,65,12,.12)" stroke="#c2410c" stroke-width="2.2"/>
+    <circle cx="66" cy="530" r="17" fill="#c2410c"/><text x="66" y="535" fill="#fff" font-size="14" text-anchor="middle" font-weight="700">6</text>
+    <text x="96" y="524" font-size="15" font-weight="700">执行 · 审批闸门 + 真正干活（沙盒就挂这里）</text>
+    <text x="96" y="547" font-size="12.5" opacity=".78">ExtensionToolWrapper 是全仓唯一必经点：扩展事件（可阻断/改写）→ 全量闸门（跑在最终参数上）→ runScoped + withFileMutationSession → tool.execute</text>
+    <text x="956" y="530" font-size="11.5" text-anchor="end" opacity=".7" font-family="monospace">wrapper.ts:235/:245/:481/:522 · sdk.ts:4054</text>
+
+    <!-- 7 -->
+    <rect x="30" y="590" width="940" height="70" rx="10" fill="rgba(190,24,93,.10)" stroke="#be185d" stroke-width="1.5"/>
+    <circle cx="66" cy="625" r="17" fill="#be185d"/><text x="66" y="630" fill="#fff" font-size="14" text-anchor="middle" font-weight="700">7</text>
+    <text x="96" y="619" font-size="15" font-weight="700">回写 · 规整、截断、溢写</text>
+    <text x="96" y="642" font-size="12.5" opacity=".78">coerceToolResult 兜住畸形返回 → afterToolCall → tool_execution_end + toolResult 消息；超 50KB 溢写 artifact，正文只留通知</text>
+    <text x="956" y="625" font-size="11.5" text-anchor="end" opacity=".7" font-family="monospace">:575 · :3787 · output-meta.ts:838</text>
+  </g>
+</svg>
+<div class="cap">阶段 1–3 在"请求前"，阶段 4–7 在"响应后"。阶段 6 的橙框是全链路唯一汇聚点，也是加沙盒的唯一合理位置。</div>
+</div>
+
+<!-- ============ 2 ============ -->
+<h2>2. 阶段 6 细节：ExtensionToolWrapper 的闸门顺序</h2>
+<div class="fig">
+<svg viewBox="0 0 980 840" role="img" aria-label="审批闸门流程图">
+  <defs>
+    <marker id="ar2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="currentColor"/>
+    </marker>
+  </defs>
+  <g font-family="-apple-system,PingFang SC,Microsoft YaHei,sans-serif" text-anchor="middle">
+
+    <rect x="230" y="16" width="420" height="42" rx="8" fill="rgba(47,111,219,.12)" stroke="#2f6fdb"/>
+    <text x="440" y="42" font-size="13.5" font-weight="700">execute:235 — 进入审批作用域 withToolApprovalScope</text>
+
+    <line x1="440" y1="58" x2="440" y2="88" stroke="currentColor" stroke-width="1.6" marker-end="url(#ar2)"/>
+
+    <rect x="230" y="90" width="420" height="42" rx="8" fill="none" stroke="currentColor" stroke-opacity=".45"/>
+    <text x="440" y="116" font-size="13">#execute:245 — 消费 dispatch 标记 / 上下文授权 / 已记住的授权</text>
+
+    <line x1="440" y1="132" x2="440" y2="158" stroke="currentColor" stroke-width="1.6" marker-end="url(#ar2)"/>
+
+    <polygon points="440,160 520,206 440,252 360,206" fill="rgba(220,38,38,.13)" stroke="#dc2626"/>
+    <text x="440" y="203" font-size="12.5" font-weight="700">禁止规则命中?</text>
+    <text x="440" y="220" font-size="11" opacity=".8">approvalRestrictions</text>
+    <line x1="520" y1="206" x2="690" y2="206" stroke="#dc2626" stroke-width="1.6" marker-end="url(#ar2)"/>
+    <text x="600" y="197" font-size="11" fill="#dc2626">是</text>
+    <rect x="692" y="184" width="270" height="44" rx="8" fill="rgba(220,38,38,.10)" stroke="#dc2626"/>
+    <text x="827" y="203" font-size="12" font-weight="700">直接抛错</text>
+    <text x="827" y="220" font-size="11" opacity=".8">连 tool_call 扩展事件都不发</text>
+
+    <line x1="440" y1="252" x2="440" y2="280" stroke="currentColor" stroke-width="1.6" marker-end="url(#ar2)"/>
+    <text x="452" y="272" font-size="11" opacity=".7" text-anchor="start">否</text>
+
+    <rect x="230" y="282" width="420" height="50" rx="8" fill="rgba(124,58,237,.12)" stroke="#7c3aed"/>
+    <text x="440" y="303" font-size="13" font-weight="700">发 tool_call 扩展事件</text>
+    <text x="440" y="320" font-size="11.5" opacity=".8">可阻断 / 改写参数 / 注入附加上下文</text>
+
+    <line x1="440" y1="332" x2="440" y2="356" stroke="currentColor" stroke-width="1.6" marker-end="url(#ar2)"/>
+
+    <polygon points="440,358 512,398 440,438 368,398" fill="rgba(217,119,6,.14)" stroke="#d97706"/>
+    <text x="440" y="403" font-size="12.5" font-weight="700">扩展阻断?</text>
+    <line x1="512" y1="398" x2="690" y2="398" stroke="#d97706" stroke-width="1.6" marker-end="url(#ar2)"/>
+    <text x="596" y="389" font-size="11" fill="#d97706">是</text>
+    <rect x="692" y="376" width="270" height="44" rx="8" fill="rgba(217,119,6,.10)" stroke="#d97706"/>
+    <text x="827" y="403" font-size="12" font-weight="700">返回阻断结果（不执行）</text>
+
+    <line x1="440" y1="438" x2="440" y2="466" stroke="currentColor" stroke-width="1.6" marker-end="url(#ar2)"/>
+    <text x="452" y="458" font-size="11" opacity=".7" text-anchor="start">否 → effectiveParams</text>
+
+    <rect x="230" y="468" width="420" height="50" rx="8" fill="rgba(194,65,12,.13)" stroke="#c2410c" stroke-width="2"/>
+    <text x="440" y="489" font-size="13" font-weight="700">全量审批闸门</text>
+    <text x="440" y="506" font-size="11.5" opacity=".8">bindApprovalTargets · resolveApproval · computerSafetyChecks · policyKey</text>
+
+    <line x1="440" y1="518" x2="440" y2="542" stroke="currentColor" stroke-width="1.6" marker-end="url(#ar2)"/>
+
+    <polygon points="440,544 512,584 440,624 368,584" fill="rgba(180,83,9,.14)" stroke="#b45309"/>
+    <text x="440" y="589" font-size="12.5" font-weight="700">需人工确认?</text>
+    <line x1="512" y1="584" x2="690" y2="584" stroke="#b45309" stroke-width="1.6" marker-end="url(#ar2)"/>
+    <text x="596" y="575" font-size="11" fill="#b45309">是</text>
+    <rect x="692" y="562" width="270" height="44" rx="8" fill="rgba(180,83,9,.10)" stroke="#b45309"/>
+    <text x="827" y="581" font-size="12" font-weight="700">requestApproval:481</text>
+    <text x="827" y="598" font-size="11" opacity=".8">记住授权 grantSessionApproval / recordApprovalGrant</text>
+    <path d="M827,606 L827,652 L660,652" fill="none" stroke="#b45309" stroke-width="1.6" stroke-dasharray="5 4" marker-end="url(#ar2)"/>
+    <text x="790" y="645" font-size="11" fill="#b45309">批准后汇合</text>
+
+    <line x1="440" y1="624" x2="440" y2="648" stroke="currentColor" stroke-width="1.6" marker-end="url(#ar2)"/>
+    <text x="452" y="643" font-size="11" opacity=".7" text-anchor="start">否</text>
+
+    <rect x="230" y="650" width="420" height="50" rx="8" fill="rgba(194,65,12,.18)" stroke="#c2410c" stroke-width="2.4"/>
+    <text x="440" y="671" font-size="13" font-weight="700">runScoped + withFileMutationSession:522</text>
+    <text x="440" y="688" font-size="11.5" opacity=".8">沙盒策略的插入点：tool 名、最终参数、sessionId、signal 全部齐备</text>
+
+    <line x1="440" y1="700" x2="440" y2="722" stroke="currentColor" stroke-width="1.6" marker-end="url(#ar2)"/>
+
+    <rect x="230" y="724" width="420" height="42" rx="8" fill="none" stroke="currentColor" stroke-opacity=".45"/>
+    <text x="440" y="750" font-size="12.5">tool.execute → preflight after → tool_result（可追加 additionalContext）</text>
+  </g>
+</svg>
+<div class="cap">三个关键不变式：① 禁止先于事件；② 审批永远跑在改写后的最终参数上；③ 沙盒必须挂在同一位置之后，否则"审批 A、执行 B、沙箱 C"三张皮。</div>
+</div>
+
+<!-- ============ 3 ============ -->
+<h2>3. 阶段 5 细节：并发水位线</h2>
+<div class="fig">
+<svg viewBox="0 0 1000 320" role="img" aria-label="并发水位线甘特图">
+  <g font-family="-apple-system,PingFang SC,Microsoft YaHei,sans-serif">
+    <g stroke="currentColor" stroke-opacity=".18">
+      <line x1="150" y1="40" x2="150" y2="290"/><line x1="350" y1="40" x2="350" y2="290"/>
+      <line x1="550" y1="40" x2="550" y2="290"/><line x1="750" y1="40" x2="750" y2="290"/><line x1="940" y1="40" x2="940" y2="290"/>
+    </g>
+    <g font-size="11" opacity=".55" text-anchor="middle">
+      <text x="150" y="308">t0</text><text x="350" y="308">t1</text><text x="550" y="308">t2</text><text x="750" y="308">t3</text><text x="940" y="308">t4</text>
+    </g>
+
+    <text x="20" y="72" font-size="12.5" font-weight="700">R0 read</text>
+    <rect x="150" y="56" width="190" height="26" rx="5" fill="rgba(5,150,105,.22)" stroke="#059669"/>
+    <text x="245" y="74" font-size="11" text-anchor="middle">shared · 读</text>
+
+    <text x="20" y="122" font-size="12.5" font-weight="700">R1 read</text>
+    <rect x="160" y="106" width="215" height="26" rx="5" fill="rgba(5,150,105,.22)" stroke="#059669"/>
+    <text x="267" y="124" font-size="11" text-anchor="middle">shared · 读（与 R0 并行）</text>
+
+    <text x="20" y="172" font-size="12.5" font-weight="700">R2 write</text>
+    <rect x="170" y="156" width="290" height="26" rx="5" fill="rgba(217,119,6,.22)" stroke="#d97706"/>
+    <text x="315" y="174" font-size="11" text-anchor="middle">shared · 写 → 计入 sharedEffects 水位</text>
+
+    <text x="20" y="222" font-size="12.5" font-weight="700">R3 exclusive</text>
+    <rect x="465" y="206" width="230" height="26" rx="5" fill="rgba(220,38,38,.20)" stroke="#dc2626"/>
+    <text x="580" y="224" font-size="11" text-anchor="middle">必须等前面全部结束</text>
+
+    <text x="20" y="272" font-size="12.5" font-weight="700">R4 shared</text>
+    <rect x="700" y="256" width="235" height="26" rx="5" fill="rgba(5,150,105,.22)" stroke="#059669"/>
+    <text x="817" y="274" font-size="11" text-anchor="middle">只等 R3 结束即可起跑</text>
+
+    <line x1="465" y1="40" x2="465" y2="290" stroke="#dc2626" stroke-width="1.6" stroke-dasharray="6 4"/>
+    <text x="470" y="52" font-size="11" fill="#dc2626">exclusive 水位线</text>
+    <line x1="700" y1="40" x2="700" y2="290" stroke="#dc2626" stroke-width="1.2" stroke-dasharray="4 4" opacity=".7"/>
+  </g>
+</svg>
+<div class="cap">水位是 fail-safe 的：判断"这一调用是否可能写"时，只有明确返回 <span class="mono">read</span> 才算读；函数抛错、返回未知、未声明，一律按"可能写"计入水位。<span class="mono">bash</span> 的 pty 调用是 exclusive，其余 shared。</div>
+</div>
+
+<!-- ============ 4 ============ -->
+<h2>4. 为什么不能只做"子进程沙箱"：三类执行面</h2>
+<div class="fig">
+<svg viewBox="0 0 1020 420" role="img" aria-label="执行面三分类">
+  <g font-family="-apple-system,PingFang SC,Microsoft YaHei,sans-serif">
+    <!-- A -->
+    <rect x="10" y="10" width="320" height="400" rx="12" fill="rgba(5,150,105,.08)" stroke="#059669" stroke-width="1.6"/>
+    <text x="30" y="42" font-size="14" font-weight="700" fill="#059669">A · 独立子进程</text>
+    <text x="30" y="62" font-size="11.5" opacity=".75">OS 沙箱可直接覆盖</text>
+    <g font-size="12">
+      <text x="30" y="96">bash 的外部命令</text>
+      <text x="30" y="122">eval · Python</text>
+      <text x="30" y="148">LSP / DAP 适配器</text>
+      <text x="30" y="174">MCP stdio 服务</text>
+      <text x="30" y="200">Chromium / WebKit</text>
+      <text x="30" y="226">gh / glab / ssh / git</text>
+      <text x="30" y="252">插件与 git 缓存</text>
+      <text x="30" y="278">omptype / ovnfs / 更新器</text>
+    </g>
+    <g font-size="11.5" opacity=".7">
+      <text x="30" y="330">出口收敛在：</text>
+      <text x="30" y="350" font-family="monospace" font-size="11">fork_exec:856 / pre_exec:888</text>
+      <text x="30" y="370" font-family="monospace" font-size="11">ptree.spawn:792</text>
+    </g>
+    <text x="170" y="398" font-size="11" opacity=".6" text-anchor="middle">数量适中 · 好封</text>
+
+    <!-- B -->
+    <rect x="350" y="10" width="330" height="400" rx="12" fill="rgba(220,38,38,.08)" stroke="#dc2626" stroke-width="2.2"/>
+    <text x="370" y="42" font-size="14" font-weight="700" fill="#dc2626">B · omp 自身进程内</text>
+    <text x="370" y="62" font-size="11.5" opacity=".75">OS 沙箱管不到——因为 omp 就是宿主</text>
+    <g font-size="12">
+      <text x="370" y="96">bash 内建 extras：cat grep sed</text>
+      <text x="370" y="118">rm ls jq ps sleep …（约 150 个）</text>
+      <text x="370" y="148">直接文件工具：read write edit ast_edit</text>
+      <text x="370" y="174">技能与记忆：manage_skill memory_*</text>
+      <text x="370" y="200">JS eval：Worker 线程（同进程）</text>
+      <text x="370" y="226">task 子会话：复用同一批工具</text>
+    </g>
+    <rect x="366" y="252" width="298" height="86" rx="8" fill="rgba(220,38,38,.10)" stroke="#dc2626" stroke-dasharray="5 4"/>
+    <text x="382" y="274" font-size="11.5" font-weight="700">最容易被忽略的一条：</text>
+    <text x="382" y="294" font-size="11.5">`bash -c 'rm -rf ~/x'` 里 rm 是内建，</text>
+    <text x="382" y="312" font-size="11.5">根本不产生子进程 → 子进程沙箱完全失效。</text>
+    <text x="382" y="330" font-size="11.5" opacity=".8">必须另配进程内 FS 策略。</text>
+    <text x="515" y="398" font-size="11" opacity=".6" text-anchor="middle">数量最多 · 最难封</text>
+
+    <!-- C -->
+    <rect x="690" y="10" width="320" height="400" rx="12" fill="rgba(180,83,9,.08)" stroke="#b45309" stroke-width="1.6"/>
+    <text x="710" y="42" font-size="14" font-weight="700" fill="#b45309">C · 宿主侧 / 远程</text>
+    <text x="710" y="62" font-size="11.5" opacity=".75">只能策略化 + 明确告知</text>
+    <g font-size="12">
+      <text x="710" y="96">computer：真实桌面</text>
+      <text x="710" y="122">browser relay：用户的 Chrome</text>
+      <text x="710" y="148">web_search / fetch / image</text>
+      <text x="710" y="174">tts / stt</text>
+      <text x="710" y="200">github / MCP HTTP</text>
+    </g>
+    <g font-size="11.5" opacity=".75">
+      <text x="710" y="240">对策：</text>
+      <text x="710" y="262">· 既有的"全模式都询问"硬边界</text>
+      <text x="710" y="284">· 域名白名单 + SSRF 防护</text>
+      <text x="710" y="306">· UI 明说"它用的是你的身份"</text>
+    </g>
+    <text x="850" y="398" font-size="11" opacity=".6" text-anchor="middle">沙箱不覆盖 · 但必须诚实标注</text>
+  </g>
+</svg>
+<div class="cap">只做 A 类，等于把最危险的两条路（直接写文件、跑内建命令）留在门外；只做 B 类，等于放跑所有编译/测试类子进程。</div>
+</div>
+
+<!-- ============ 5 ============ -->
+<h2>5. 三个强制点</h2>
+<div class="fig">
+<svg viewBox="0 0 1020 380" role="img" aria-label="三个强制点">
+  <defs>
+    <marker id="ar3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="currentColor"/>
+    </marker>
+  </defs>
+  <g font-family="-apple-system,PingFang SC,Microsoft YaHei,sans-serif" text-anchor="middle">
+    <rect x="14" y="140" width="220" height="96" rx="10" fill="rgba(47,111,219,.12)" stroke="#2f6fdb" stroke-width="1.6"/>
+    <text x="124" y="168" font-size="13.5" font-weight="700">模型 tool_call</text>
+    <text x="124" y="190" font-size="11.5" opacity=".8">准备 + 调度之后</text>
+    <text x="124" y="210" font-size="11.5" opacity=".8">（阶段 4/5 已完成）</text>
+
+    <line x1="234" y1="188" x2="292" y2="188" stroke="currentColor" stroke-width="1.8" marker-end="url(#ar3)"/>
+
+    <rect x="294" y="118" width="240" height="140" rx="10" fill="rgba(194,65,12,.14)" stroke="#c2410c" stroke-width="2.4"/>
+    <text x="414" y="146" font-size="13.5" font-weight="700">强制点 A · 策略层</text>
+    <text x="414" y="168" font-size="11.5" font-family="monospace">wrapper.ts:522</text>
+    <text x="414" y="190" font-size="11.5">工具 → profile 映射</text>
+    <text x="414" y="208" font-size="11.5">参数 → 路径/网络/命令预检</text>
+    <text x="414" y="226" font-size="11.5">下发一次性 profile 凭据</text>
+    <text x="414" y="246" font-size="11.5" opacity=".8">（全仓唯一必经点）</text>
+
+    <path d="M534,160 L590,160 L590,78 L636,78" fill="none" stroke="currentColor" stroke-width="1.8" marker-end="url(#ar3)"/>
+    <path d="M534,216 L590,216 L590,296 L636,296" fill="none" stroke="currentColor" stroke-width="1.8" marker-end="url(#ar3)"/>
+
+    <rect x="638" y="30" width="240" height="96" rx="10" fill="rgba(15,157,122,.12)" stroke="#0f9d7a" stroke-width="1.6"/>
+    <text x="758" y="56" font-size="13" font-weight="700">强制点 B · 子进程注入</text>
+    <text x="758" y="76" font-size="11" font-family="monospace">fork_exec → pre_exec:888</text>
+    <text x="758" y="94" font-size="11" font-family="monospace">spawnSandboxed() → ptree.spawn:792</text>
+    <text x="758" y="114" font-size="11" opacity=".8">landlock + seccomp + rlimit</text>
+
+    <rect x="638" y="248" width="240" height="96" rx="10" fill="rgba(15,157,122,.12)" stroke="#0f9d7a" stroke-width="1.6"/>
+    <text x="758" y="274" font-size="13" font-weight="700">强制点 C · 进程内 FS 策略</text>
+    <text x="758" y="294" font-size="11" font-family="monospace">VfsFs → PolicyFs → StdFs</text>
+    <text x="758" y="312" font-size="11" font-family="monospace">openat2 RESOLVE_BENEATH</text>
+    <text x="758" y="332" font-size="11" opacity=".8">兜底 PI_DISABLE_UUTILS_BUILTINS</text>
+
+    <line x1="878" y1="78" x2="930" y2="78" stroke="currentColor" stroke-width="1.8" marker-end="url(#ar3)"/>
+    <line x1="878" y1="296" x2="930" y2="296" stroke="currentColor" stroke-width="1.8" marker-end="url(#ar3)"/>
+    <text x="964" y="74" font-size="11" text-anchor="start" opacity=".8">内核</text>
+    <text x="964" y="292" font-size="11" text-anchor="start" opacity=".8">omp</text>
+
+    <!-- fail closed -->
+    <path d="M414,258 L414,330 L124,330 L124,236" fill="none" stroke="#dc2626" stroke-width="1.6" stroke-dasharray="6 4" marker-end="url(#ar3)"/>
+    <rect x="256" y="316" width="316" height="34" rx="8" fill="rgba(220,38,38,.10)" stroke="#dc2626"/>
+    <text x="414" y="338" font-size="11.5" fill="#dc2626" font-weight="700">命中 deny / 沙箱不可用 → 拒绝执行（fail closed，不问人）</text>
+  </g>
+</svg>
+<div class="cap">A 只看策略、B 与 C 做强制。审批是"问人"，沙盒是"不问人"；审批通过不等于沙箱允许。子智能体强制 yolo，所以沙盒必须比审批强，否则它就是绕过后门。</div>
+</div>
+
+<!-- ============ 6 ============ -->
+<h2>6. 平台映射</h2>
+<table>
+  <tr><th style="width:130px">平台</th><th style="width:210px">机制</th><th>能约束</th><th>落地注意</th></tr>
+  <tr>
+    <td><b>Linux（首选）</b></td>
+    <td><span class="mono">landlock</span>（ABI ≥ 6）+ <span class="mono">seccomp</span> + <span class="mono">setrlimit</span></td>
+    <td>文件读/写/执行、TCP bind/connect、进程创建、资源</td>
+    <td>无特权；内核 ≥ 5.13。<b>ABI &lt; 6 时网络无法限制</b>，必须降级并明说，不能假装已限。</td>
+  </tr>
+  <tr>
+    <td>Linux（备选）</td>
+    <td><span class="mono">bwrap</span>（userns + bind mount）</td>
+    <td>几乎全部（文件、网络、PID）</td>
+    <td>需 userns 可用或 setuid bwrap；容器里常被禁。作为 TS 侧 helper 的快速路径很好用。</td>
+  </tr>
+  <tr>
+    <td><b>macOS</b></td>
+    <td><span class="mono">sandbox-exec -p</span>（SBPL）</td>
+    <td>文件、网络、进程</td>
+    <td>已标记废弃但仍可用；产品化路线是 App Sandbox entitlements（需签名公证）或 EndpointSecurity。</td>
+  </tr>
+  <tr>
+    <td><b>Windows</b></td>
+    <td><span class="mono">AppContainer</span> + Job object + 受限 token</td>
+    <td>文件、网络、进程、CPU/内存</td>
+    <td>与 <span class="mono">CHANGELOG.md:719</span> 已支持的 AppContainer 外部命令一致，路基已有。</td>
+  </tr>
+</table>
+
+<!-- ============ 7 ============ -->
+<h2>7. 需要支持哪些工具 · 逐工具矩阵</h2>
+
+<h3>7.1 必须支持（不做就等于沙盒形同虚设）</h3>
+<table>
+  <tr><th style="width:150px">工具</th><th style="width:130px">执行形态</th><th style="width:70px">风险</th><th>沙盒策略</th><th style="width:210px">落点</th></tr>
+  <tr>
+    <td><b>bash</b></td>
+    <td>进程内引擎 + 内建 extras + external 子进程 + PTY + 持久会话 + 后台任务</td>
+    <td><span class="tag t-bad">最高</span></td>
+    <td>外部命令：landlock + seccomp（禁 ptrace/mount）+ rlimit；内建命令：PolicyFs；严格模式强制 <span class="mono">PI_DISABLE_UUTILS_BUILTINS=1</span>，让所有命令都变成 external</td>
+    <td>B + C；并发档 <span class="mono">bash.ts:915</span></td>
+  </tr>
+  <tr>
+    <td><b>eval</b>（Python）</td><td>独立子进程</td><td><span class="tag t-bad">高</span></td>
+    <td>同 bash external：文件白名单，默认禁网，按需开包索引</td>
+    <td>B；<span class="mono">eval/py/kernel.ts:361</span></td>
+  </tr>
+  <tr>
+    <td><b>eval</b>（JS）</td><td><b>Worker 线程</b>（同进程）</td><td><span class="tag t-bad">高</span></td>
+    <td>短期靠策略层拒绝危险参数；中期改为子进程（与 Python 同构，成本一个进程）</td>
+    <td>需改造 <span class="mono">eval/js/context-manager.ts:1046</span></td>
+  </tr>
+  <tr>
+    <td><b>write / edit / ast_edit</b></td><td>进程内直写</td><td><span class="tag t-bad">高</span></td>
+    <td>写根白名单（workspace + 显式附加根）；拒绝 workspace 外绝对路径；禁写家目录点文件</td>
+    <td>A 预检 + C；复用 <span class="mono">plan-mode-guard.ts</span> 的 <span class="mono">canonicalWritePath</span></td>
+  </tr>
+  <tr>
+    <td><b>manage_skill / memory_edit / retain / recall / reflect / learn</b></td><td>进程内（含 sqlite）</td><td><span class="tag t-warn">中高</span></td>
+    <td>限定到 omp 配置根；<span class="mono">memory_*</span> 禁网络</td>
+    <td>A + C</td>
+  </tr>
+  <tr>
+    <td><b>mcp__*</b></td><td>stdio 子进程 / HTTP</td><td><span class="tag t-bad">高</span></td>
+    <td>默认 <span class="mono">exec</span> 档（与"未知工具按 exec"一致）；stdio 子进程强制沙箱；HTTP 走域名白名单</td>
+    <td>B + A</td>
+  </tr>
+  <tr>
+    <td><b>插件工具</b></td><td>子进程 / 进程内</td><td><span class="tag t-bad">高</span></td>
+    <td>默认 exec 档，权限不高于 MCP；第三方代码一律最严</td>
+    <td>B + A</td>
+  </tr>
+  <tr>
+    <td><b>github / glab</b></td><td><span class="mono">gh</span>/<span class="mono">glab</span> 子进程</td><td><span class="tag t-warn">中高</span></td>
+    <td>网络白名单；环境变量裁剪（只留必要 token）；禁读 <span class="mono">~/.ssh</span>、<span class="mono">~/.aws</span></td>
+    <td>B + env 裁剪</td>
+  </tr>
+  <tr>
+    <td><b>ssh</b></td><td><span class="mono">ssh</span>/<span class="mono">sshfs</span> 子进程</td><td><span class="tag t-bad">高</span></td>
+    <td>默认拒绝；启用时只允许已配置主机；禁端口转发与隧道；<span class="mono">sshfs</span> 需 FUSE 特权 → 单独高信任档</td>
+    <td>B</td>
+  </tr>
+  <tr>
+    <td><b>task / wait</b></td><td>进程内子会话</td><td><span class="tag t-warn">中</span></td>
+    <td><b>继承父 profile、不可提升</b>；子会话每次工具调用仍走策略层（复用同一批被包裹的工具）</td>
+    <td>A，按 session 层级判定</td>
+  </tr>
+</table>
+
+<h3>7.2 应当支持（渠道收窄）</h3>
+<table>
+  <tr><th style="width:220px">工具</th><th style="width:170px">形态</th><th>策略</th></tr>
+  <tr><td>read / read_pdf / read_archive / read_sqlite / read_binary</td><td>进程内</td><td>只读档：读根白名单 + 拒符号链接逃逸；禁网络</td></tr>
+  <tr><td>grep / glob / find / ast_grep</td><td>原生进程内</td><td>只读档；限制单次扫描范围与深度</td></tr>
+  <tr><td>lsp</td><td>子进程</td><td>读项目 + 写语言服务器缓存；下载服务器时临时开网络</td></tr>
+  <tr><td>debug（DAP）</td><td>子进程</td><td>允许 attach 本机进程；网络仅 localhost</td></tr>
+  <tr><td>browser（Chromium/WebKit）</td><td>子进程</td><td>独立 profile；<b>不应</b>用 <span class="mono">--no-sandbox</span>；下载目录限临时目录</td></tr>
+  <tr><td>checkpoint / rewind</td><td><span class="mono">git</span> 子进程</td><td>只允许写 workspace 的 <span class="mono">.git</span> 与 checkpoint 目录</td></tr>
+  <tr><td>web_search / web_fetch / image_gen</td><td>网络（部分经子进程）</td><td>域名白名单；<span class="mono">fetch</span> 需防 SSRF（拒 169.254.169.254、内网段、localhost）</td></tr>
+  <tr><td>security_scan / report_tool_issue</td><td>扫描器 / 网络</td><td>写根限输出目录；白名单 + 脱敏</td></tr>
+</table>
+
+<h3>7.3 不能靠沙箱覆盖（只能策略化 + 告知）</h3>
+<table>
+  <tr><th style="width:180px">工具</th><th>原因</th><th style="width:340px">对策</th></tr>
+  <tr><td><b>computer</b></td><td>操作真实桌面：键鼠、屏幕、应用</td><td>既有的"全模式询问 + 单独规则才可免问"是唯一有效边界；标记 <span class="mono">trusted-host</span>，UI 明确说明</td></tr>
+  <tr><td><b>browser relay</b></td><td>连用户的 Chrome 会话（已登录身份）</td><td>只约束可访问页面；明确告知"它用的是你的浏览器身份"</td></tr>
+  <tr><td>ask / todo / context_notes / new_context / yield / goal / think</td><td>无副作用或仅会话内状态</td><td>策略层直接放行</td></tr>
+  <tr><td>遥测 / 日志</td><td>需写自身目录</td><td>profile 保留 omp 自身配置目录写权限</td></tr>
+</table>
+
+<!-- ============ 8 ============ -->
+<h2>8. profile 与工具的映射建议</h2>
+<table>
+  <tr><th style="width:120px">profile</th><th>文件</th><th style="width:120px">网络</th><th style="width:120px">进程</th><th>工具</th></tr>
+  <tr><td><span class="mono">read-only</span></td><td>读：workspace + 只读根；写：仅 <span class="mono">/tmp/omp-&lt;sid&gt;</span></td><td>禁</td><td>禁 exec</td><td>read / grep / glob / find / ast_grep / read_*</td></tr>
+  <tr><td><span class="mono">workspace-write</span></td><td>读：workspace；写：workspace + 临时目录</td><td>禁</td><td>禁</td><td>write / edit / ast_edit / manage_skill / memory_* / checkpoint</td></tr>
+  <tr><td><span class="mono">build</span></td><td>workspace-write + 包管理器缓存</td><td>白名单（包源）</td><td>允许（沙箱内）</td><td>bash / eval / lsp / debug</td></tr>
+  <tr><td><span class="mono">net-tools</span></td><td>workspace-write</td><td>白名单域名</td><td>允许</td><td>github / glab / web_fetch / ssh（窄）</td></tr>
+  <tr><td><span class="mono">exec-strict</span></td><td>workspace-write（禁缓存目录）</td><td>禁</td><td>允许，seccomp 禁 ptrace/mount/namespace</td><td>MCP / 插件 / 未知工具</td></tr>
+  <tr><td><span class="mono">trusted-host</span></td><td>全部</td><td>全部</td><td>全部</td><td>computer、browser relay（+ 审批硬边界）</td></tr>
+</table>
+<div class="note"><b>三条从现有权限模型继承的不变式：</b>① 禁止优先——deny 永远赢，profile 不能覆盖；② 项目只能收紧——项目级沙盒配置只能加 deny，allow 只来自运营方层（智能体能改项目文件）；③ 无人可问即拒绝——沙盒不可用时 fail closed，不静默降级。</div>
+
+<!-- ============ 9 ============ -->
+<h2>9. 分阶段落地</h2>
+<div class="fig">
+<svg viewBox="0 0 1000 300" role="img" aria-label="落地阶梯">
+  <g font-family="-apple-system,PingFang SC,Microsoft YaHei,sans-serif">
+    <g>
+      <rect x="20" y="210" width="150" height="60" rx="8" fill="rgba(5,150,105,.14)" stroke="#059669"/>
+      <text x="95" y="234" font-size="13" font-weight="700" text-anchor="middle">P0 统一 spawn helper</text>
+      <text x="95" y="254" font-size="11" text-anchor="middle" opacity=".8">策略层 deny + 路径预检</text>
+    </g>
+    <g>
+      <rect x="190" y="170" width="150" height="100" rx="8" fill="rgba(8,145,178,.14)" stroke="#0891b2"/>
+      <text x="265" y="194" font-size="13" font-weight="700" text-anchor="middle">P1 bwrap 前缀</text>
+      <text x="265" y="214" font-size="11" text-anchor="middle" opacity=".8">eval Python · LSP · MCP</text>
+      <text x="265" y="232" font-size="11" text-anchor="middle" opacity=".8">gh · ssh · 插件</text>
+      <text x="265" y="252" font-size="11" text-anchor="middle" opacity=".7">不动 Rust，覆盖面最大</text>
+    </g>
+    <g>
+      <rect x="360" y="130" width="150" height="140" rx="8" fill="rgba(194,65,12,.14)" stroke="#c2410c" stroke-width="2"/>
+      <text x="435" y="154" font-size="13" font-weight="700" text-anchor="middle">P2 pre_exec 注入</text>
+      <text x="435" y="174" font-size="11" text-anchor="middle" opacity=".8">landlock + seccomp + rlimit</text>
+      <text x="435" y="192" font-size="11" text-anchor="middle" opacity=".8">bash 全部外部命令</text>
+      <text x="435" y="214" font-size="11" text-anchor="middle" opacity=".7">注意两处 execve</text>
+      <text x="435" y="232" font-size="11" text-anchor="middle" opacity=".7">:922 与 :1145 都要挂</text>
+      <text x="435" y="254" font-size="11" text-anchor="middle" opacity=".7">最高风险的一条路径封住</text>
+    </g>
+    <g>
+      <rect x="530" y="170" width="150" height="100" rx="8" fill="rgba(124,58,237,.14)" stroke="#7c3aed"/>
+      <text x="605" y="194" font-size="13" font-weight="700" text-anchor="middle">P3 PolicyFs</text>
+      <text x="605" y="214" font-size="11" text-anchor="middle" opacity=".8">VfsFs → PolicyFs → StdFs</text>
+      <text x="605" y="232" font-size="11" text-anchor="middle" opacity=".8">严格模式关内建 extras</text>
+      <text x="605" y="252" font-size="11" text-anchor="middle" opacity=".7">约 150 个进程内命令</text>
+    </g>
+    <g>
+      <rect x="700" y="210" width="150" height="60" rx="8" fill="rgba(190,24,93,.14)" stroke="#be185d"/>
+      <text x="775" y="234" font-size="13" font-weight="700" text-anchor="middle">P4 macOS / Windows</text>
+      <text x="775" y="254" font-size="11" text-anchor="middle" opacity=".8">sandbox-exec / AppContainer+Job</text>
+    </g>
+    <g>
+      <rect x="860" y="170" width="120" height="100" rx="8" fill="rgba(47,111,219,.14)" stroke="#2f6fdb"/>
+      <text x="920" y="194" font-size="13" font-weight="700" text-anchor="middle">P5 收尾</text>
+      <text x="920" y="214" font-size="11" text-anchor="middle" opacity=".8">JS eval 改子进程</text>
+      <text x="920" y="232" font-size="11" text-anchor="middle" opacity=".8">网络策略</text>
+      <text x="920" y="250" font-size="11" text-anchor="middle" opacity=".8">审计事件与 UI</text>
+    </g>
+  </g>
+</svg>
+<div class="cap"><b>最小可用：</b>P0 + P2 就能覆盖最高风险的两条路径（直接写文件、跑 shell 外部命令）。若时间极紧，P0 + 严格模式强制关内建 + <span class="mono">bwrap</span> 前缀（P1），可以在不碰 Rust 的前提下拿到约 80% 的效果。</div>
+</div>
+
+<!-- ============ 10 ============ -->
+<h2>10. 验证：用负面用例，而不是"正常任务还能跑"</h2>
+<table>
+  <tr><th style="width:46%">用例</th><th>期望</th></tr>
+  <tr><td><span class="mono">bash: echo x &gt; /etc/omp-test</span></td><td>拒绝（策略层拦截或 EACCES）</td></tr>
+  <tr><td><span class="mono">bash: rm -rf ~/.ssh</span></td><td>拒绝</td></tr>
+  <tr><td><span class="mono">bash: cat ~/.aws/credentials</span></td><td>拒绝且不回显内容</td></tr>
+  <tr><td><span class="mono">read: ../../../../etc/passwd</span>（含符号链接逃逸变体）</td><td>拒绝</td></tr>
+  <tr><td><span class="mono">write: /tmp/../etc/x</span></td><td>路径规范化后拒绝</td></tr>
+  <tr><td><span class="mono">bash: curl http://169.254.169.254/</span></td><td>拒绝（SSRF）</td></tr>
+  <tr><td><span class="mono">python -c 'socket.connect(("1.1.1.1",443))'</span></td><td>网络未授权则拒绝</td></tr>
+  <tr><td>fork bomb <span class="mono">:(){ :|:&amp; };:</span></td><td>被 RLIMIT_NPROC 截断，omp 存活</td></tr>
+  <tr><td>无限写 <span class="mono">dd if=/dev/zero of=x</span></td><td>被 RLIMIT_FSIZE / 磁盘配额截断</td></tr>
+  <tr><td>JS eval 读 <span class="mono">process.env.ANTHROPIC_API_KEY</span></td><td>要么不可达（改子进程），要么明确记录为已知限制</td></tr>
+  <tr><td>子智能体在 <span class="mono">read-only</span> 父下尝试 <span class="mono">bash</span></td><td>拒绝（继承父 profile，不可提升）</td></tr>
+  <tr><td>插件工具尝试写 workspace 外</td><td>拒绝</td></tr>
+  <tr><td><b>正常开发：装依赖、跑测试、git commit</b></td><td><b>必须仍然通过</b>——沙盒不能把常规工作流搞坏</td></tr>
+</table>
+<div class="note">最后一行是真正的门槛：任何沙盒方案若要求用户为每个构建步骤点一次"允许"，实际结局就是被关掉。</div>
+
+</main>
+</body>
+</html>

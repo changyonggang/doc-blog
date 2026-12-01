@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>coding-agent-from-scratch 核心流程与日志对照图</title>
+<style>
+  :root {
+    --bg: #f7f7f5; --panel: #ffffff; --ink: #1f2328; --muted: #656d76; --line: #d0d7de;
+    --cli: #6e7781; --session: #8250df; --loop: #0969da; --llm: #1a7f37; --stream: #0e8a8a;
+    --dispatch: #bf8700; --exec: #cf222e; --hook: #a475f9; --perm: #d1242f; --approve: #e16f24;
+    --budget: #9a6700; --usage: #2da44e; --compact: #4d8bd6; --sub: #b35900; --external: #57606a;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #0d1117; --panel: #161b22; --ink: #e6edf3; --muted: #8d96a0; --line: #30363d; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+         font: 14px/1.55 -apple-system, "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif; }
+  .wrap { max-width: 1180px; margin: 0 auto; padding: 28px 20px 60px; }
+  h1 { font-size: 22px; margin: 0 0 6px; }
+  .sub { color: var(--muted); margin: 0 0 18px; }
+  code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; }
+
+  .legend { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 8px; }
+  .chip { display: inline-flex; align-items: center; gap: 5px; padding: 2px 9px; border-radius: 999px;
+          border: 1px solid var(--line); background: var(--panel); font-size: 12px; cursor: pointer; user-select: none; }
+  .chip i { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
+  .chip.on { outline: 2px solid currentColor; }
+  .hint { color: var(--muted); font-size: 12px; margin: 0 0 22px; }
+
+  .stage { border: 1px solid var(--line); border-radius: 10px; background: var(--panel); padding: 14px 16px 16px; margin: 0 0 14px; }
+  .stage > h2 { font-size: 14px; margin: 0 0 12px; display: flex; gap: 10px; align-items: baseline; }
+  .stage > h2 small { color: var(--muted); font-weight: normal; font-size: 12px; }
+  .loop { border: 2px dashed var(--loop); }
+  .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: stretch; }
+  .arrow { align-self: center; color: var(--muted); font-size: 18px; }
+  .down { text-align: center; color: var(--muted); font-size: 18px; margin: -6px 0 6px; }
+
+  .card { flex: 1 1 200px; min-width: 190px; border: 1px solid var(--line); border-left: 4px solid var(--c);
+          border-radius: 8px; padding: 9px 11px; background: var(--bg); transition: opacity .15s, box-shadow .15s; }
+  .card .t { font-weight: 600; margin: 0 0 3px; }
+  .card .s { display: inline-block; color: var(--c); font-family: ui-monospace, Menlo, monospace; font-size: 11px; font-weight: 600; }
+  .card .f { color: var(--muted); font-size: 11px; float: right; }
+  .card .d { color: var(--muted); font-size: 12px; margin: 4px 0 0; }
+  .card .log { margin: 6px 0 0; padding: 5px 7px; border-radius: 5px; background: var(--panel);
+               border: 1px solid var(--line); white-space: pre-wrap; word-break: break-all; }
+  .dim .card:not(.hl) { opacity: .22; }
+  .card.hl { box-shadow: 0 0 0 2px var(--c); }
+
+  .split { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  @media (max-width: 860px) { .split { grid-template-columns: 1fr; } }
+  .pipe { display: flex; flex-direction: column; gap: 6px; }
+  .pipe .card { flex: none; }
+  .pipe .down { margin: -2px 0; font-size: 14px; }
+  .box { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; }
+  .box h3 { font-size: 13px; margin: 0 0 8px; }
+  .branch { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .tag { display: inline-block; font-size: 11px; padding: 0 6px; border-radius: 4px; background: var(--line); margin-right: 4px; }
+  .note { color: var(--muted); font-size: 12px; margin: 8px 0 0; }
+  table { border-collapse: collapse; width: 100%; font-size: 12px; }
+  th, td { border-bottom: 1px solid var(--line); padding: 5px 6px; text-align: left; vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>coding-agent-from-scratch 核心流程与日志对照图</h1>
+  <p class="sub">每个方框是一步执行，标注了日志 scope、源码文件和本机实测的日志样例。配套说明见同目录《2026-11-24-coding-agent-from-scratch运行日志与核心流程说明.md》。日志文件：<code>~/.local/state/coding-agent/agent.log</code></p>
+
+  <div class="legend" id="legend"></div>
+  <p class="hint">点击上方 scope 可高亮对应步骤，再点一次取消。</p>
+
+  <div id="flow">
+
+  <!-- ① 进程级 -->
+  <div class="stage">
+    <h2>① 进程启动 <small>src/cli.ts · src/session.ts · 每个进程一次</small></h2>
+    <div class="row">
+      <div class="card" data-s="cli"><span class="s">[cli]</span><span class="f">cli.ts</span>
+        <div class="t">进程启动</div><div class="d">记录 pid、cwd、模型、网关地址、日志级别</div>
+        <div class="log mono">======== 进程启动 ======== cwd=/tmp/agent-smoke model=ppio/anthropic/claude-sonnet-5-5</div></div>
+      <div class="arrow">→</div>
+      <div class="card" data-s="session"><span class="s">[session]</span><span class="f">session.ts · 文章20</span>
+        <div class="t">恢复会话历史</div><div class="d">读取当前目录的 .agent-session.jsonl；坏行跳过，残缺尾块丢弃</div>
+        <div class="log mono">会话历史已恢复 messages=4</div></div>
+      <div class="arrow">→</div>
+      <div class="card" data-s="cli"><span class="s">[cli]</span><span class="f">cli.ts</span>
+        <div class="t">读取用户任务</div><div class="d">每条输入启动一次 runAgent（一个新的 run id）</div>
+        <div class="log mono">收到用户任务 input=列出当前目录文件 history=0</div></div>
+    </div>
+  </div>
+  <div class="down">↓</div>
+
+  <!-- ② runAgent -->
+  <div class="stage">
+    <h2>② runAgent 启动 <small>src/agent.ts · 每条任务一次 · 生成 run=xxxxxx</small></h2>
+    <div class="row">
+      <div class="card" data-s="loop"><span class="s">[loop]</span><span class="f">agent.ts · 文章03</span>
+        <div class="t">runAgent 开始</div><div class="d">确定工具集、权限模式；拼装系统提示（文章11）；把工具转成 JSON Schema</div>
+        <div class="log mono">runAgent 开始 run=sko1l1 mode=default tools=read_file,list_files,bash,edit_file,spawn_agent</div></div>
+      <div class="card" data-s="loop"><span class="s">[loop] debug</span><span class="f">agent.ts · 文章11/12</span>
+        <div class="t">系统提示与工具定义</div><div class="d">debug 级才记录：系统提示全文预览、下发给模型的工具 Schema</div>
+        <div class="log mono">系统提示 system="你是一个跑在用户终端里的编程助手…"</div></div>
+    </div>
+  </div>
+  <div class="down">↓</div>
+
+  <!-- ③ 回合循环 -->
+  <div class="stage loop">
+    <h2>③ Agent Loop：每回合 <small>turn=1,2,3… · 直到模型不再请求工具，或中断、出错、达到 maxTurns</small></h2>
+
+    <div class="row">
+      <div class="card" data-s="loop"><span class="s">[loop]</span><span class="f">agent.ts</span>
+        <div class="t">回合开始</div><div class="d">每回合都把完整历史重发给模型（文章01）</div>
+        <div class="log mono">回合开始 turn=2 messages=3 contextPct=0.0061</div></div>
+      <div class="arrow">→</div>
+      <div class="card" data-s="compact"><span class="s">[compact]</span><span class="f">compact.ts · 文章13</span>
+        <div class="t">上下文压缩检查</div><div class="d">水位 ≥ 80% 时把边界之前的历史摘要成一段，保留尾部 6 条</div>
+        <div class="log mono">触发压缩 contextPct=0.8625 boundary=1 keepTail=6
+压缩完成 summaryChars=687</div></div>
+      <div class="arrow">→</div>
+      <div class="card" data-s="llm"><span class="s">[llm]</span><span class="f">agent.ts · 文章05</span>
+        <div class="t">发起流式请求</div><div class="d">记录首个流事件到达的耗时（首字延迟）</div>
+        <div class="log mono">发起流式请求 messages=1 tools=5
+收到首个流事件 firstEventMs=18285</div></div>
+    </div>
+    <div class="down">↓</div>
+
+    <div class="split">
+      <!-- 左：流式解析 -->
+      <div class="box">
+        <h3>流式解析（模型还在生成时就开始执行工具）</h3>
+        <div class="pipe">
+          <div class="card" data-s="stream"><span class="s">[stream] debug</span><span class="f">agent.ts</span>
+            <div class="t">内容块开始 / 结束</div><div class="d">text、thinking、tool_use 各类块；文本边到边打印</div>
+            <div class="log mono">内容块开始 index=0 type=tool_use name=bash</div></div>
+          <div class="down">↓ input_json_delta 拼接完成</div>
+          <div class="card" data-s="stream"><span class="s">[stream]</span><span class="f">agent.ts · 文章05/06</span>
+            <div class="t">工具块参数完整，立即派发</div><div class="d">atMs 表示请求发出后多久派发；此时模型可能还在输出</div>
+            <div class="log mono">工具块参数已完整,立即派发(边流边执行) name=list_files atMs=19040</div></div>
+          <div class="down">↓</div>
+          <div class="card" data-s="dispatch"><span class="s">[dispatch]</span><span class="f">streamingTools.ts · 文章06</span>
+            <div class="t">选择执行通道</div><div class="d">isConcurrencySafe 的工具走<b>并行</b>立即开跑，其余排<b>串行</b>队列（fail-closed，文章04）</div>
+            <div class="log mono">派发工具调用 name=list_files lane=并行(立即开跑)
+派发工具调用 name=bash lane=串行(排队)</div></div>
+          <div class="down">↓ 消息流结束</div>
+          <div class="card" data-s="llm"><span class="s">[llm]</span><span class="f">agent.ts</span>
+            <div class="t">模型响应完成</div><div class="d">stop_reason 和内容块概要；完整消息原样写入历史</div>
+            <div class="log mono">模型响应完成 ms=19052 stopReason=tool_use blocks=tool_use:list_files</div></div>
+          <div class="down">↓</div>
+          <div class="card" data-s="usage"><span class="s">[usage]</span><span class="f">agent.ts · 文章10/12/16</span>
+            <div class="t">用量、水位、成本</div><div class="d">四类 token；contextTokens = input + cacheRead + cacheWrite</div>
+            <div class="log mono">用量与成本 input=152 cacheRead=1127 cacheWrite=0 output=26 contextPct=0.0064 turnCostUsd=0.00118</div></div>
+        </div>
+      </div>
+
+      <!-- 右：单次工具调用 -->
+      <div class="box">
+        <h3>单次工具调用 executeTool（每个调用带 tool=toolu_…）</h3>
+        <div class="pipe">
+          <div class="card" data-s="exec"><span class="s">[exec]</span><span class="f">streamingTools.ts · 文章02/04</span>
+            <div class="t">开始执行 → 参数校验</div><div class="d">已中断、未知工具、zod 校验失败都会转成 is_error 结果</div>
+            <div class="log mono">开始执行工具调用 name=bash</div></div>
+          <div class="down">↓</div>
+          <div class="card" data-s="hook"><span class="s">[hook]</span><span class="f">streamingTools.ts · 文章09</span>
+            <div class="t">PreToolUse 钩子</div><div class="d">continue / block / modify（改写入参）</div>
+            <div class="log mono">PreToolUse 钩子决策 hook=0 decision=block message=禁用了 bash</div></div>
+          <div class="down">↓</div>
+          <div class="card" data-s="perm"><span class="s">[perm]</span><span class="f">permissions.ts · 文章07</span>
+            <div class="t">分层权限决策</div><div class="d">layer 显示由哪一层拍板：bypass模式 → deny规则 → 只读工具 → plan模式 → allow规则 → acceptEdits模式 → 兜底询问用户</div>
+            <div class="log mono">权限决策 name=bash subject="echo hi" layer=兜底询问用户 behavior=ask</div></div>
+          <div class="down">↓ behavior=ask 时</div>
+          <div class="card" data-s="approve"><span class="s">[approve]</span><span class="f">streamingTools.ts · cli.ts</span>
+            <div class="t">等待用户裁决</div><div class="d">终端弹出 y/N；回调抛异常时按拒绝处理</div>
+            <div class="log mono">等待用户裁决 prompt="是否允许 bash(echo hi)?"
+用户裁决结果 approved=true</div></div>
+          <div class="down">↓</div>
+          <div class="card" data-s="exec"><span class="s">[exec] / [budget]</span><span class="f">toolResultBudget.ts · 文章14</span>
+            <div class="t">tool.run() → 结果预算</div><div class="d">超过 maxResultSizeChars 时外置存盘，只把预览发给模型</div>
+            <div class="log mono">工具结果超限,已外置存盘 chars=28892 cap=20000 file=/tmp/…/agent-tool-result-0.txt
+工具执行完成 runMs=8 outChars=28892 toModelChars=20096</div></div>
+          <div class="down">↓ 工具是 spawn_agent 或外部工具时</div>
+          <div class="card" data-s="sub"><span class="s">[sub] / [external]</span><span class="f">spawnAgent.ts · external.ts · 文章18/19</span>
+            <div class="t">子 Agent / 外部工具</div><div class="d">子 Agent 递归回到 ② 并带 parent=父run，只用基础工具，只递归一层</div>
+            <div class="log mono">派出子 Agent task="统计…"
+runAgent 开始 run=tm3x97 parent=8wegiv sub=true
+子 Agent 返回结论 turns=4 conclusionChars=191</div></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="down">↓</div>
+    <div class="box">
+      <h3>回合收尾：模型这次请求工具了吗？</h3>
+      <div class="branch">
+        <div class="pipe">
+          <span><span class="tag">是</span>stop_reason=tool_use</span>
+          <div class="card" data-s="dispatch"><span class="s">[dispatch]</span><span class="f">streamingTools.ts</span>
+            <div class="t">等待全部工具完成</div><div class="d">按 tool_use 顺序收集结果，每个 tool_use 都必须有配对的 tool_result</div>
+            <div class="log mono">本回合工具全部完成 count=2 errors=1 waitMs=1</div></div>
+          <div class="card" data-s="loop"><span class="s">[loop]</span><span class="f">agent.ts</span>
+            <div class="t">结果回填历史 → 回到回合开始</div>
+            <div class="log mono">工具结果已回填历史,进入下一回合 results=2</div></div>
+          <div class="card" data-s="session"><span class="s">[session] debug</span><span class="f">session.ts</span>
+            <div class="t">每条消息落盘</div>
+            <div class="log mono">消息已落盘 role=user content=tool_result+tool_result</div></div>
+        </div>
+        <div class="pipe">
+          <span><span class="tag">否</span>stop_reason=end_turn</span>
+          <div class="card" data-s="hook"><span class="s">[hook]</span><span class="f">agent.ts · 文章09</span>
+            <div class="t">Stop 钩子</div><div class="d">返回 block 时注入一条消息，回到回合开始继续干</div>
+            <div class="log mono">Stop 钩子决策 decision=block message=再确认一下
+Stop 钩子拦下收工,注入消息后进入下一回合</div></div>
+          <div class="card" data-s="loop"><span class="s">[loop]</span><span class="f">agent.ts</span>
+            <div class="t">runAgent 结束</div><div class="d">统一收尾：原因、回合数、耗时、累计成本</div>
+            <div class="log mono">runAgent 结束 reason=completed turns=2 ms=25778 costUsd=0.00639</div></div>
+          <div class="card" data-s="cli"><span class="s">[cli]</span><span class="f">cli.ts</span>
+            <div class="t">本轮结束 → 等待下一条输入</div>
+            <div class="log mono">本轮任务结束 reason=completed costUsd=0.00639</div></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ④ 异常出口 -->
+  <div class="stage">
+    <h2>④ 其他出口 <small>任何回合都可能走到</small></h2>
+    <div class="row">
+      <div class="card" data-s="loop"><span class="s">[loop] WARN</span><span class="f">agent.ts · 文章08</span>
+        <div class="t">用户中断（Ctrl+C）</div><div class="d">为已派发的工具补齐善后结果，保证历史合法、可以继续</div>
+        <div class="log mono">检测到用户中断(工具阶段),本回合已合法收尾
+runAgent 结束 reason=interrupted</div></div>
+      <div class="card" data-s="llm"><span class="s">[llm] WARN</span><span class="f">agent.ts · 文章15</span>
+        <div class="t">模型过载 → 回退</div><div class="d">429/529 且配置了 AGENT_FALLBACK_MODEL 时，降级后重试本回合</div>
+        <div class="log mono">主模型过载,降级到备用模型重试本回合 status=529 from=… to=…</div></div>
+      <div class="card" data-s="llm"><span class="s">[llm] ERROR</span><span class="f">agent.ts · 文章15</span>
+        <div class="t">模型调用失败</div><div class="d">以 error 事件优雅结束，不会抛出异常导致进程崩溃</div>
+        <div class="log mono">模型调用失败,以 error 事件结束本次运行 status=401</div></div>
+      <div class="card" data-s="loop"><span class="s">[loop] WARN</span><span class="f">agent.ts · 文章03</span>
+        <div class="t">达到 maxTurns</div><div class="d">防止死循环的硬上限，默认 50</div>
+        <div class="log mono">达到 maxTurns 上限,强制停止 maxTurns=50</div></div>
+    </div>
+  </div>
+
+  </div><!-- /flow -->
+
+  <div class="stage">
+    <h2>常用检索 <small>LOG=~/.local/state/coding-agent/agent.log</small></h2>
+    <table>
+      <tr><th>想看什么</th><th>命令</th></tr>
+      <tr><td>一条任务的完整链路</td><td class="mono">grep "run=sko1l1" $LOG</td></tr>
+      <tr><td>只看主干</td><td class="mono">grep "run=sko1l1" $LOG | grep -E '\[(loop|llm|usage)\]'</td></tr>
+      <tr><td>单次工具调用全过程</td><td class="mono">grep "tool=toolu_xxx" $LOG</td></tr>
+      <tr><td>某任务派出的子 Agent</td><td class="mono">grep "parent=8wegiv" $LOG</td></tr>
+      <tr><td>所有失败、拒绝与异常</td><td class="mono">grep -E ' (WARN|ERROR) ' $LOG</td></tr>
+      <tr><td>权限各层的拍板次数</td><td class="mono">grep -oE 'layer=\S+ behavior=\S+' $LOG | sort | uniq -c</td></tr>
+      <tr><td>边看边跑（学习推荐）</td><td class="mono">tail -f $LOG &nbsp;&nbsp;|&nbsp;&nbsp; AGENT_LOG_LEVEL=debug coding-agent</td></tr>
+    </table>
+  </div>
+</div>
+
+<script>
+  const SCOPES = [
+    ['cli','进程/REPL'],['session','会话'],['loop','主循环'],['llm','模型调用'],['stream','流式解析'],
+    ['dispatch','派发'],['exec','工具执行'],['hook','钩子'],['perm','权限'],['approve','审批'],
+    ['budget','结果预算'],['usage','用量成本'],['compact','压缩'],['sub','子Agent'],['external','外部工具'],
+  ];
+  const cssVar = (n) => getComputedStyle(document.documentElement).getPropertyValue('--' + n).trim();
+  // 卡片颜色取首个 scope；[exec]/[budget]、[sub]/[external] 这类合并卡片同时响应两个 scope
+  document.querySelectorAll('.card').forEach((c) => {
+    c.style.setProperty('--c', cssVar(c.dataset.s));
+    const tags = (c.querySelector('.s')?.textContent.match(/\[([a-z]+)\]/g) || []).map((x) => x.slice(1, -1));
+    c.dataset.all = [c.dataset.s, ...tags].join(' ');
+  });
+  const legend = document.getElementById('legend'), flow = document.getElementById('flow');
+  let active = null;
+  SCOPES.forEach(([s, label]) => {
+    const el = document.createElement('span');
+    el.className = 'chip'; el.style.color = cssVar(s);
+    el.innerHTML = `<i style="background:${cssVar(s)}"></i><span style="color:var(--ink)">[${s}] ${label}</span>`;
+    el.onclick = () => {
+      active = active === s ? null : s;
+      legend.querySelectorAll('.chip').forEach((x) => x.classList.toggle('on', x === el && active));
+      flow.classList.toggle('dim', !!active);
+      document.querySelectorAll('.card').forEach((c) =>
+        c.classList.toggle('hl', !!active && c.dataset.all.split(' ').includes(active)));
+    };
+    legend.appendChild(el);
+  });
+</script>
+</body>
+</html>

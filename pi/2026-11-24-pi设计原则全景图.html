@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>pi 设计原则全景图</title>
+<style>
+  :root {
+    --bg: #f7f8fa; --card: #ffffff; --ink: #1f2430; --muted: #5d6475; --line: #d5d9e2;
+    --c1: #2f6fdb; --c2: #0f9d7a; --c3: #c2410c; --c4: #7c3aed; --c5: #b45309; --c6: #be185d;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #14171d; --card: #1c2029; --ink: #e6e8ee; --muted: #9aa1b2; --line: #2e3442; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.6 -apple-system, "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif; background: var(--bg); color: var(--ink); }
+  header { padding: 28px 36px 8px; }
+  h1 { margin: 0 0 6px; font-size: 24px; }
+  h2 { margin: 34px 0 12px; font-size: 18px; border-left: 4px solid var(--c1); padding-left: 10px; }
+  .sub, .note { color: var(--muted); }
+  main { padding: 0 36px 48px; max-width: 1280px; }
+  .core { background: var(--card); border: 2px solid var(--c1); border-radius: 14px; padding: 16px 20px; text-align: center; font-size: 17px; margin: 10px 0 18px; }
+  .core small { display: block; color: var(--muted); font-size: 13px; margin-top: 4px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-top: 4px solid var(--accent, var(--c1)); border-radius: 10px; padding: 12px 14px; }
+  .card h3 { margin: 0 0 6px; font-size: 15px; }
+  .card ul { margin: 0; padding-left: 18px; color: var(--muted); font-size: 13px; }
+  .inv { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+  @media (max-width: 900px) { .inv { grid-template-columns: 1fr; } }
+  .inv .card { border-top-color: var(--c3); }
+  .inv p { margin: 0; color: var(--muted); font-size: 13px; }
+  table { border-collapse: collapse; width: 100%; background: var(--card); border-radius: 10px; overflow: hidden; }
+  th, td { border-bottom: 1px solid var(--line); padding: 8px 10px; text-align: left; vertical-align: top; }
+  th { background: rgba(47,111,219,.08); }
+</style>
+</head>
+<body>
+<header>
+  <h1>pi 设计原则全景图</h1>
+  <div class="sub">原理版 · 2026-11-24 · 不涉及代码实现 · 配套：2026-11-24-pi原理版系列索引.md</div>
+</header>
+<main>
+
+<div class="core">一个最小、可扩展、能“变成你自己的”agent harness
+  <small>内核只保证：可组合的钩子 · 可追溯的会话树 · 缓存友好的上下文；其余交给扩展生态</small></div>
+
+<h2>1. 七条全局原则</h2>
+<div class="grid">
+  <div class="card" style="--accent: var(--c1)"><h3>① 内核最小，功能外置</h3><ul><li>默认四个通用工具</li><li>子 agent、计划模式、审批、记忆都不在内核</li></ul></div>
+  <div class="card" style="--accent: var(--c1)"><h3>② 内核吃自己的狗粮</h3><ul><li>MCP、脚本编排、工具搜索都是内置扩展</li><li>可关闭、可替换</li></ul></div>
+  <div class="card" style="--accent: var(--c2)"><h3>③ 会话是只追加的树</h3><ul><li>压缩、分支、编辑都是追加记录</li><li>原始历史永不删除</li></ul></div>
+  <div class="card" style="--accent: var(--c2)"><h3>④ 上下文是投影</h3><ul><li>每次请求从会话树重建</li><li>会话记录才是权威</li></ul></div>
+  <div class="card" style="--accent: var(--c5)"><h3>⑤ 缓存是一等公民</h3><ul><li>系统提示分段、工具增量声明</li><li>保活先算账</li></ul></div>
+  <div class="card" style="--accent: var(--c6)"><h3>⑥ 安全边界交给操作系统</h3><ul><li>诚实声明无权限系统</li><li>内核只决定“加载什么”</li></ul></div>
+  <div class="card" style="--accent: var(--c4)"><h3>⑦ 一个内核，多种界面</h3><ul><li>终端、打印、事件流、RPC、SDK</li><li>换壳不换核</li></ul></div>
+</div>
+
+<h2>2. 三条贯穿不变式</h2>
+<div class="inv">
+  <div class="card"><h3>永远可以回去</h3><p>任何收缩都是追加；回到旧节点即见原貌；失败的压缩不破坏任何东西。</p></div>
+  <div class="card"><h3>错误是数据</h3><p>模型流式错误不抛异常，工具错误回给模型自我修正；所有恢复都有次数上限。</p></div>
+  <div class="card"><h3>信任先于加载</h3><p>项目内容先经信任判定再加载；但信任只管加载，不等于授权，真正的边界在隔离。</p></div>
+</div>
+
+<h2>3. 十二个主题的核心原则</h2>
+<table>
+  <tr><th>主题</th><th>一句话原则</th><th>关键手段</th></tr>
+  <tr><td>上下文压缩</td><td>收缩作用于投影，不作用于存储</td><td>源头截断 · 精确省略 · 交接单式摘要 · 迭代更新 · 一次性恢复</td></tr>
+  <tr><td>工具调用</td><td>少而通用，一条管线，可见性单独管理</td><td>分层结果 · 截断即失败 · 默认并行源序写回 · 五种暴露方式 · 脚本编排</td></tr>
+  <tr><td>模型调用</td><td>服务商拥有一切，上层只见统一接口</td><td>共享协议 · 错误即数据 · 回复记录生成者 · 目录在线发布 · 凭据归属</td></tr>
+  <tr><td>任务与模型路由</td><td>内核只给路由点，策略由扩展写</td><td>选择与派发分离 · 路由函数 + 分支状态 · 粘性优先 · 判定模型</td></tr>
+  <tr><td>缓存与记忆</td><td>缓存做到极致，记忆刻意不内置</td><td>前缀稳定 · 期望收益保活 · 未命中可见 · 分层上下文文件 · 分支状态</td></tr>
+  <tr><td>技能</td><td>描述常驻，正文按需</td><td>渐进披露 · 描述即路由 · 强制入口 · 开放标准 · 先到先得</td></tr>
+  <tr><td>插件</td><td>一个扩展接口覆盖全部定制面</td><td>组合语义分类 · 闸门失败即关闭 · 宿主提供核心库 · 包分发 · 热重载（新路线）</td></tr>
+  <tr><td>可观测</td><td>会话即审计，遥测不记内容</td><td>厂商中立契约 · 类型化词表 · 运行时视图 · 事件流 · 对照评测</td></tr>
+  <tr><td>多智能体</td><td>内核单会话，协作分层提供</td><td>隔离上下文 · 所有权定义生命周期 · 幂等派发 · 停泊等待 · 异构对抗验证</td></tr>
+  <tr><td>发布与运行时</td><td>可复现、可验证、锁步</td><td>源码归档构建 · 上线与宣告分离 · 可信发布 · 目录兼容纪律</td></tr>
+  <tr><td>权限</td><td>诚实胜过安全感</td><td>项目信任 · 敏感设置仅限用户 · 能力面收窄 · 单一拦截点 · 隔离</td></tr>
+  <tr><td>治理与安全</td><td>运行时边界说清楚，供应链与贡献管严格</td><td>漏洞范围 · 依赖即代码 · 脚本白名单 · 默认关闭按人授权 · 给 agent 写规则</td></tr>
+</table>
+
+<h2>4. 两条运行时路线</h2>
+<div class="grid">
+  <div class="card" style="--accent: var(--c1)"><h3>经典 CLI</h3><ul><li>单进程、本地会话文件</li><li>扩展进程内加载</li><li>恢复 = 重读会话</li></ul></div>
+  <div class="card" style="--accent: var(--c4)"><h3>持久化运行时（实验）</h3><ul><li>先落盘后展示，原子提交</li><li>模型请求与工具调用都是可续跑的任务</li><li>子会话所有权、停泊等待、后台压缩</li><li>插件热重载，多端多人</li></ul></div>
+</div>
+
+<h2>5. 与 oh-my-pi 的对照</h2>
+<table>
+  <tr><th>维度</th><th>pi</th><th>omp</th></tr>
+  <tr><td>内核观</td><td>极简，功能是扩展</td><td>丰富，功能内置</td></tr>
+  <tr><td>安全观</td><td>无权限系统，边界外置</td><td>应用层审批</td></tr>
+  <tr><td>路由观</td><td>只给路由函数</td><td>模型角色、判定、回退链</td></tr>
+  <tr><td>记忆观</td><td>不内置</td><td>多种记忆后端</td></tr>
+  <tr><td>共同点</td><td colspan="2">会话可追溯 · 缓存优先 · 工具少而通用</td></tr>
+</table>
+<p class="note">实现细节请看同目录下 2026-11-19- 开头的实现版文档。</p>
+
+</main>
+</body>
+</html>

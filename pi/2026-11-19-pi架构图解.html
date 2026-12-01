@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>pi 架构图解</title>
+<style>
+  :root {
+    --bg: #f7f8fa; --card: #ffffff; --ink: #1f2430; --muted: #5d6475; --line: #d5d9e2;
+    --c1: #2f6fdb; --c2: #0f9d7a; --c3: #c2410c; --c4: #7c3aed; --c5: #b45309; --c6: #be185d;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #14171d; --card: #1c2029; --ink: #e6e8ee; --muted: #9aa1b2; --line: #2e3442; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.55 -apple-system, "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif; background: var(--bg); color: var(--ink); }
+  header { padding: 28px 36px 8px; }
+  h1 { margin: 0 0 6px; font-size: 24px; }
+  h2 { margin: 34px 0 12px; font-size: 18px; border-left: 4px solid var(--c1); padding-left: 10px; }
+  .sub { color: var(--muted); }
+  main { padding: 0 36px 48px; max-width: 1280px; }
+  .layer { display: grid; grid-template-columns: 160px 1fr; gap: 12px; margin-bottom: 10px; align-items: stretch; }
+  .layer .name { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 12px; font-weight: 600; display: flex; flex-direction: column; justify-content: center; }
+  .layer .name small { font-weight: 400; color: var(--muted); }
+  .boxes { display: flex; flex-wrap: wrap; gap: 8px; }
+  .box { background: var(--card); border: 1px solid var(--line); border-top: 4px solid var(--accent, var(--c1)); border-radius: 10px; padding: 10px 12px; min-width: 170px; flex: 1 1 170px; }
+  .box b { display: block; margin-bottom: 2px; }
+  .box code, td code, li code, p code { font-size: 12px; background: rgba(127,127,127,.12); padding: 1px 4px; border-radius: 4px; }
+  .box p { margin: 4px 0 0; color: var(--muted); font-size: 12.5px; }
+  .arrow { text-align: center; color: var(--muted); font-size: 18px; margin: 2px 0 8px; }
+  .flow { display: flex; flex-wrap: wrap; align-items: stretch; }
+  .step { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; flex: 1 1 150px; position: relative; margin: 0 18px 12px 0; }
+  .step::after { content: "→"; position: absolute; right: -16px; top: 50%; transform: translateY(-50%); color: var(--muted); font-size: 16px; }
+  .step:last-child::after { content: ""; }
+  .step .n { display: inline-block; width: 22px; height: 22px; border-radius: 50%; background: var(--c1); color: #fff; text-align: center; line-height: 22px; font-size: 12px; margin-right: 6px; }
+  .step p { margin: 6px 0 0; color: var(--muted); font-size: 12.5px; }
+  table { border-collapse: collapse; width: 100%; background: var(--card); border-radius: 10px; overflow: hidden; }
+  th, td { border-bottom: 1px solid var(--line); padding: 8px 10px; text-align: left; vertical-align: top; }
+  th { background: rgba(47,111,219,.08); }
+  svg text { fill: var(--ink); font-size: 12px; }
+  svg .muted { fill: var(--muted); }
+  .note { color: var(--muted); font-size: 12.5px; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  @media (max-width: 900px) { .two { grid-template-columns: 1fr; } .layer { grid-template-columns: 1fr; } }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+  .card h3 { margin: 0 0 6px; font-size: 15px; }
+  .card ul { margin: 6px 0 0 18px; padding: 0; }
+</style>
+</head>
+<body>
+<header>
+  <h1>pi 架构图解</h1>
+  <div class="sub">快照 <code>5a14e69c0</code>（2026-11-18，版本 1.5.2）· 2026-11-19 · 配套文档：2026-11-19-pi项目Onboarding指南.md</div>
+</header>
+<main>
+
+<h2>1. 分层架构（经典 CLI 运行时）</h2>
+
+<div class="layer">
+  <div class="name">入口层<small>modes/ · sdk.ts</small></div>
+  <div class="boxes">
+    <div class="box" style="--accent: var(--c1)"><b>交互 TUI</b><code>InteractiveMode</code><p>默认界面（fullscreen），/命令、/tree、/model、页脚用量</p></div>
+    <div class="box" style="--accent: var(--c1)"><b>print / json</b><code>pi -p</code> · <code>--mode json</code><p>一次性运行；输出最终文本或 JSONL 事件流</p></div>
+    <div class="box" style="--accent: var(--c1)"><b>RPC</b><code>--mode rpc</code><p>stdin/stdout JSONL 命令与事件；扩展 UI 经协议转发</p></div>
+    <div class="box" style="--accent: var(--c1)"><b>SDK</b><code>createAgentSession()</code><p>同进程嵌入，共享同一套会话机制</p></div>
+  </div>
+</div>
+<div class="arrow">↓</div>
+<div class="layer">
+  <div class="name">会话层<small>coding-agent/src/core</small></div>
+  <div class="boxes">
+    <div class="box" style="--accent: var(--c2)"><b>AgentSession</b><code>agent-session.ts</code><p>编排：投影上下文、阈值/溢出压缩、重试、虚拟模型路由、提示词 section diff、工具装配</p></div>
+    <div class="box" style="--accent: var(--c2)"><b>SessionManager</b><code>session-manager.ts</code><p>JSONL entry 树；compaction / context_edit 投影</p></div>
+    <div class="box" style="--accent: var(--c2)"><b>ExtensionRunner</b><code>extensions/runner.ts</code><p>40+ 事件；工具/命令/Provider/UI 注册</p></div>
+    <div class="box" style="--accent: var(--c2)"><b>ResourceLoader</b><code>resource-loader.ts</code><p>扩展、技能、模板、主题、上下文文件、Pi 包</p></div>
+    <div class="box" style="--accent: var(--c2)"><b>ModelRuntime</b><code>model-runtime.ts</code><p>内置 + models.json + 扩展 Provider + 远程目录 + 虚拟模型；auth.json</p></div>
+    <div class="box" style="--accent: var(--c2)"><b>CacheWarmer</b><code>cache-warmer.ts</code><p>按期望收益保活提示缓存</p></div>
+  </div>
+</div>
+<div class="arrow">↓</div>
+<div class="layer">
+  <div class="name">内核层<small>pi-agent-core · 内置工具/扩展</small></div>
+  <div class="boxes">
+    <div class="box" style="--accent: var(--c4)"><b>agentLoop / Agent</b><code>agent-loop.ts</code><p>turn 循环、steer / follow-up 队列、prepareRequest、finishTurn</p></div>
+    <div class="box" style="--accent: var(--c4)"><b>工具管线</b><p>预检 → 并行执行 → 收尾 → 源顺序写回；length 截断不执行</p></div>
+    <div class="box" style="--accent: var(--c4)"><b>内置工具</b><p>read · bash · edit · write（默认）· grep · find · ls · powershell</p></div>
+    <div class="box" style="--accent: var(--c4)"><b>内置扩展</b><p>mcp · codemode · tool_search · llama.cpp</p></div>
+  </div>
+</div>
+<div class="arrow">↓</div>
+<div class="layer">
+  <div class="name">模型层<small>pi-ai</small></div>
+  <div class="boxes">
+    <div class="box" style="--accent: var(--c3)"><b>Models 集合</b><p>Provider 路由、认证解析、header 合并、遥测 span</p></div>
+    <div class="box" style="--accent: var(--c3)"><b>43 个 Provider</b><p>Anthropic、OpenAI、Codex、Copilot、Radius、Google、Bedrock、OpenRouter、Xiaomi MiMo…</p></div>
+    <div class="box" style="--accent: var(--c3)"><b>10 种聊天 API</b><p>anthropic-messages、openai-responses/completions、google、bedrock、mistral、pi-messages…；另有图像与分类 API</p></div>
+    <div class="box" style="--accent: var(--c3)"><b>模型目录</b><p>catalog 生成 + pi.dev 每 4 小时覆盖</p></div>
+  </div>
+</div>
+
+<h2>2. 启动流程（<code>src/main.ts</code>）</h2>
+<div class="flow">
+  <div class="step"><span class="n">1</span><b>parseArgs</b><p>模式判定：TTY → 交互；重定向 → print</p></div>
+  <div class="step"><span class="n">2</span><b>migrations</b><p>旧凭据、快捷键；首次设置</p></div>
+  <div class="step"><span class="n">3</span><b>SessionManager</b><p>--continue / --resume / --session / --fork</p></div>
+  <div class="step"><span class="n">4</span><b>项目信任</b><p>CLI → project_trust 扩展 → trust.json → defaultProjectTrust</p></div>
+  <div class="step"><span class="n">5</span><b>Services</b><p>设置、模型运行时、资源加载（扩展/技能/上下文文件）</p></div>
+  <div class="step"><span class="n">6</span><b>模型作用域</b><p>--models / enabledModels，选初始模型</p></div>
+  <div class="step"><span class="n">7</span><b>AgentSession</b><p>工具集、思考等级、系统提示</p></div>
+  <div class="step"><span class="n">8</span><b>分派</b><p>RPC / Interactive / Print</p></div>
+</div>
+<p class="note"><code>PI_TIMING=1</code> 打印每一步耗时。</p>
+
+<h2>3. 单次 turn 的数据流</h2>
+<svg viewBox="0 0 1200 300" width="100%" role="img" aria-label="turn 数据流">
+  <defs>
+    <marker id="a" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto"><path d="M0,0 L9,3 L0,6 z" fill="#8a93a6"/></marker>
+  </defs>
+  <g stroke="#8a93a6" stroke-width="1.4" fill="none" marker-end="url(#a)">
+    <path d="M150,60 L215,60"/><path d="M375,60 L435,60"/><path d="M595,60 L655,60"/><path d="M815,60 L875,60"/>
+    <path d="M955,90 L955,150"/><path d="M875,180 L815,180"/><path d="M655,180 L595,180"/><path d="M435,180 L375,180"/>
+    <path d="M295,210 L295,255 L80,255 L80,95"/>
+  </g>
+  <g>
+    <rect x="10" y="30" width="140" height="60" rx="10" fill="#2f6fdb" opacity=".14" stroke="#2f6fdb"/>
+    <text x="80" y="55" text-anchor="middle">prepareNextTurn</text><text x="80" y="73" text-anchor="middle" class="muted">阈值压缩 · section diff</text>
+    <rect x="215" y="30" width="160" height="60" rx="10" fill="#0f9d7a" opacity=".14" stroke="#0f9d7a"/>
+    <text x="295" y="55" text-anchor="middle">prepareRequest</text><text x="295" y="73" text-anchor="middle" class="muted">会话投影 · 虚拟模型路由</text>
+    <rect x="435" y="30" width="160" height="60" rx="10" fill="#7c3aed" opacity=".14" stroke="#7c3aed"/>
+    <text x="515" y="55" text-anchor="middle">context 钩子</text><text x="515" y="73" text-anchor="middle" class="muted">context · context_with_system</text>
+    <rect x="655" y="30" width="160" height="60" rx="10" fill="#c2410c" opacity=".14" stroke="#c2410c"/>
+    <text x="735" y="55" text-anchor="middle">convertToLlm</text><text x="735" y="73" text-anchor="middle" class="muted">→ TranscriptContext</text>
+    <rect x="875" y="30" width="160" height="60" rx="10" fill="#b45309" opacity=".14" stroke="#b45309"/>
+    <text x="955" y="55" text-anchor="middle">pi-ai streamSimple</text><text x="955" y="73" text-anchor="middle" class="muted">headers / payload 钩子</text>
+    <rect x="875" y="150" width="160" height="60" rx="10" fill="#be185d" opacity=".14" stroke="#be185d"/>
+    <text x="955" y="175" text-anchor="middle">AssistantMessage</text><text x="955" y="193" text-anchor="middle" class="muted">message_* 事件 · 持久化</text>
+    <rect x="655" y="150" width="160" height="60" rx="10" fill="#7c3aed" opacity=".14" stroke="#7c3aed"/>
+    <text x="735" y="175" text-anchor="middle">tool_call 闸门</text><text x="735" y="193" text-anchor="middle" class="muted">阻止 / 改参（fail closed）</text>
+    <rect x="435" y="150" width="160" height="60" rx="10" fill="#0f9d7a" opacity=".14" stroke="#0f9d7a"/>
+    <text x="515" y="175" text-anchor="middle">工具执行</text><text x="515" y="193" text-anchor="middle" class="muted">默认并行 · 同文件串行</text>
+    <rect x="215" y="150" width="160" height="60" rx="10" fill="#2f6fdb" opacity=".14" stroke="#2f6fdb"/>
+    <text x="295" y="175" text-anchor="middle">tool_result → turn_end</text><text x="295" y="193" text-anchor="middle" class="muted">源顺序写回 · 可请求继续</text>
+    <text x="190" y="248" class="muted">有工具结果 / steering → 下一 turn；否则 follow-up 或 agent_end</text>
+  </g>
+</svg>
+
+<h2>4. 包依赖与两条运行时路线</h2>
+<div class="two">
+  <div class="card">
+    <h3>经典 CLI（今天的 <code>pi</code>）</h3>
+    <ul>
+      <li><code>pi-coding-agent</code> → <code>pi-agent-core</code> → <code>pi-ai</code></li>
+      <li>+ <code>pi-tui</code>（终端 UI）、<code>pi-codemode</code>（QuickJS 沙箱）、<code>pi-mcp</code>（MCP 客户端）</li>
+      <li>会话：JSONL 文件树；扩展：进程内 jiti 加载</li>
+      <li>不依赖 durable / chord</li>
+    </ul>
+  </div>
+  <div class="card">
+    <h3>新运行时（p2 / p3）</h3>
+    <ul>
+      <li><code>pi-durable</code>：先落盘后展示、任务状态机、崩溃恢复、子会话、停泊等待</li>
+      <li><code>chord</code>：跨进程对象、文档存储、热重载插件、server/worker/web/tui host</li>
+      <li><code>pi-env</code>：SSH 远程执行环境（Rust 守护进程）</li>
+      <li>底座：<code>pi-telemetry</code>、<code>pi-schema</code></li>
+    </ul>
+  </div>
+</div>
+
+<h2>5. 会话 entry 树</h2>
+<svg viewBox="0 0 1200 210" width="100%" role="img" aria-label="会话树">
+  <g stroke="#8a93a6" stroke-width="1.4" fill="none">
+    <path d="M110,60 L160,60"/><path d="M260,60 L310,60"/><path d="M410,60 L460,60"/><path d="M560,60 L610,60"/><path d="M710,60 L760,60"/><path d="M860,60 L910,60"/>
+    <path d="M660,80 L660,150 L760,150"/><path d="M860,150 L910,150"/>
+  </g>
+  <g font-size="12">
+    <rect x="10" y="40" width="100" height="40" rx="8" fill="none" stroke="#2f6fdb"/><text x="60" y="65" text-anchor="middle">system</text>
+    <rect x="160" y="40" width="100" height="40" rx="8" fill="none" stroke="#2f6fdb"/><text x="210" y="65" text-anchor="middle">user</text>
+    <rect x="310" y="40" width="100" height="40" rx="8" fill="none" stroke="#2f6fdb"/><text x="360" y="65" text-anchor="middle">assistant</text>
+    <rect x="460" y="40" width="100" height="40" rx="8" fill="none" stroke="#2f6fdb"/><text x="510" y="65" text-anchor="middle">toolResult</text>
+    <rect x="610" y="40" width="100" height="40" rx="8" fill="none" stroke="#0f9d7a"/><text x="660" y="65" text-anchor="middle">user</text>
+    <rect x="760" y="40" width="100" height="40" rx="8" fill="none" stroke="#c2410c"/><text x="810" y="65" text-anchor="middle">compaction</text>
+    <rect x="910" y="40" width="120" height="40" rx="8" fill="none" stroke="#2f6fdb"/><text x="970" y="65" text-anchor="middle">… 当前叶子</text>
+    <rect x="760" y="130" width="100" height="40" rx="8" fill="none" stroke="#7c3aed"/><text x="810" y="155" text-anchor="middle">branch_summary</text>
+    <rect x="910" y="130" width="120" height="40" rx="8" fill="none" stroke="#7c3aed"/><text x="970" y="155" text-anchor="middle">另一分支</text>
+    <text x="10" y="200" class="muted">所有收缩都是追加 entry：compaction、branch_summary、context_edit；原始历史永不删除。system 消息也在树里（section 补丁 + toolsAdded/Removed）。</text>
+  </g>
+</svg>
+
+<h2>6. 定制面一览</h2>
+<table>
+  <tr><th>想做什么</th><th>用什么</th><th>位置</th></tr>
+  <tr><td>新工具 / 替换内置工具</td><td>Extension <code>pi.registerTool</code></td><td><code>~/.pi/agent/extensions/</code>、<code>.pi/extensions/</code></td></tr>
+  <tr><td>按需加载的专门指令</td><td>Skill（<code>SKILL.md</code>）</td><td><code>~/.pi/agent/skills/</code>、<code>.agents/skills/</code></td></tr>
+  <tr><td>可复用消息</td><td>Prompt template</td><td><code>~/.pi/agent/prompts/</code></td></tr>
+  <tr><td>项目规则</td><td><code>AGENTS.md</code> / <code>CLAUDE.md</code></td><td>全局 + cwd 各级祖先</td></tr>
+  <tr><td>新端点 / 新模型</td><td><code>models.json</code> 或 Provider 扩展</td><td><code>~/.pi/agent/models.json</code></td></tr>
+  <tr><td>模型路由</td><td>虚拟模型 <code>pi.registerVirtualModel</code></td><td>扩展</td></tr>
+  <tr><td>外部工具服务</td><td>MCP</td><td><code>mcp.json</code></td></tr>
+  <tr><td>分享以上全部</td><td>Pi Package（npm / git）</td><td><code>pi install</code></td></tr>
+</table>
+
+</main>
+</body>
+</html>

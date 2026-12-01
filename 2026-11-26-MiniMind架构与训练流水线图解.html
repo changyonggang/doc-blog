@@ -1,0 +1,279 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>MiniMind 架构与训练流水线图解</title>
+<style>
+  :root { --bg:#f7f8fa; --card:#fff; --ink:#1f2328; --muted:#59636e; --line:#d0d7de;
+          --blue:#2f6feb; --green:#1a7f37; --orange:#bc4c00; --purple:#8250df; --teal:#0f766e; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif; background:var(--bg); color:var(--ink); }
+  header { padding:28px 40px 8px; }
+  h1 { margin:0 0 6px; font-size:26px; }
+  .sub { color:var(--muted); font-size:14px; }
+  main { padding:8px 40px 40px; display:grid; gap:24px; }
+  section { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:20px 24px; }
+  h2 { margin:0 0 14px; font-size:19px; }
+  svg text { font-family:inherit; }
+  table { border-collapse:collapse; width:100%; font-size:13px; }
+  th, td { border:1px solid var(--line); padding:6px 10px; text-align:left; vertical-align:top; }
+  th { background:#f0f3f6; }
+  code { background:#f0f3f6; padding:1px 5px; border-radius:4px; font-size:12px; }
+  .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:24px; }
+  .note { color:var(--muted); font-size:13px; margin-top:10px; }
+  .pill { display:inline-block; padding:1px 8px; border-radius:10px; font-size:12px; color:#fff; }
+</style>
+</head>
+<body>
+<header>
+  <h1>MiniMind 架构与训练流水线图解</h1>
+  <div class="sub">仓库 jingyaogong/minimind @ 858008e · 本地路径 /home/gem/opencode-workspace/minimind · 2026-11-26 · 配套文档：2026-11-26-MiniMind项目Onboarding与实操手册.md</div>
+</header>
+<main>
+
+<!-- ============ 1. 训练流水线 ============ -->
+<section>
+  <h2>① 训练流水线（脚本 → 输出权重 → 部署）</h2>
+  <svg viewBox="0 0 1180 430" width="100%">
+    <defs>
+      <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+        <path d="M0,0 L10,5 L0,10 z" fill="#59636e"/>
+      </marker>
+    </defs>
+    <!-- data column -->
+    <g font-size="12">
+      <rect x="10" y="30" width="190" height="56" rx="8" fill="#eef4ff" stroke="#2f6feb"/>
+      <text x="22" y="52" font-weight="600">pretrain_t2t_mini.jsonl</text>
+      <text x="22" y="72" fill="#59636e">{"text": ...} 1.2GB</text>
+
+      <rect x="10" y="110" width="190" height="56" rx="8" fill="#eef4ff" stroke="#2f6feb"/>
+      <text x="22" y="132" font-weight="600">sft_t2t_mini.jsonl</text>
+      <text x="22" y="152" fill="#59636e">conversations 1.6GB（含 tool call）</text>
+
+      <rect x="10" y="190" width="190" height="40" rx="8" fill="#eef4ff" stroke="#2f6feb"/>
+      <text x="22" y="215" font-weight="600">dpo.jsonl  chosen/rejected</text>
+
+      <rect x="10" y="245" width="190" height="40" rx="8" fill="#eef4ff" stroke="#2f6feb"/>
+      <text x="22" y="270" font-weight="600">rlaif.jsonl  空 assistant</text>
+
+      <rect x="10" y="300" width="190" height="40" rx="8" fill="#eef4ff" stroke="#2f6feb"/>
+      <text x="22" y="325" font-weight="600">agent_rl(_math).jsonl + gt</text>
+
+      <rect x="10" y="355" width="190" height="40" rx="8" fill="#fff4e5" stroke="#bc4c00"/>
+      <text x="22" y="380" font-weight="600">internlm2-1_8b-reward (RM)</text>
+    </g>
+
+    <!-- main path -->
+    <g font-size="13">
+      <rect x="270" y="30" width="200" height="56" rx="8" fill="#e8f5ec" stroke="#1a7f37" stroke-width="1.5"/>
+      <text x="282" y="53" font-weight="700">train_pretrain.py</text>
+      <text x="282" y="73" font-size="12" fill="#59636e">从零 · lr 5e-4 · seq 340</text>
+
+      <rect x="270" y="110" width="200" height="56" rx="8" fill="#e8f5ec" stroke="#1a7f37" stroke-width="1.5"/>
+      <text x="282" y="133" font-weight="700">train_full_sft.py</text>
+      <text x="282" y="153" font-size="12" fill="#59636e">from pretrain · lr 1e-5 · seq 768</text>
+
+      <rect x="530" y="30" width="190" height="40" rx="8" fill="#fff" stroke="#1a7f37"/>
+      <text x="542" y="55">out/pretrain_768.pth</text>
+      <rect x="530" y="118" width="190" height="40" rx="8" fill="#fff" stroke="#1a7f37" stroke-width="2"/>
+      <text x="542" y="143" font-weight="700">out/full_sft_768.pth</text>
+    </g>
+    <line x1="200" y1="58" x2="268" y2="58" stroke="#59636e" marker-end="url(#arr)"/>
+    <line x1="200" y1="138" x2="268" y2="138" stroke="#59636e" marker-end="url(#arr)"/>
+    <line x1="470" y1="50" x2="528" y2="50" stroke="#59636e" marker-end="url(#arr)"/>
+    <path d="M625,70 L625,92 L370,92 L370,108" fill="none" stroke="#59636e" marker-end="url(#arr)"/>
+    <line x1="470" y1="138" x2="528" y2="138" stroke="#59636e" marker-end="url(#arr)"/>
+
+    <!-- post-sft branches -->
+    <g font-size="12">
+      <rect x="790" y="20" width="200" height="40" rx="8" fill="#f5f0ff" stroke="#8250df"/>
+      <text x="800" y="38" font-weight="600">train_lora.py</text><text x="800" y="53" fill="#59636e">→ lora_xxx_768.pth (q/o_proj)</text>
+      <rect x="790" y="70" width="200" height="40" rx="8" fill="#f5f0ff" stroke="#8250df"/>
+      <text x="800" y="88" font-weight="600">train_distillation.py</text><text x="800" y="103" fill="#59636e">→ full_dist_768.pth (CE+KL)</text>
+      <rect x="790" y="120" width="200" height="40" rx="8" fill="#f5f0ff" stroke="#8250df"/>
+      <text x="800" y="138" font-weight="600">train_dpo.py</text><text x="800" y="153" fill="#59636e">→ dpo_768.pth (β=0.15)</text>
+      <rect x="790" y="170" width="200" height="40" rx="8" fill="#fff4e5" stroke="#bc4c00"/>
+      <text x="800" y="188" font-weight="600">train_ppo.py</text><text x="800" y="203" fill="#59636e">→ ppo_actor_768.pth (+Critic)</text>
+      <rect x="790" y="220" width="200" height="40" rx="8" fill="#fff4e5" stroke="#bc4c00"/>
+      <text x="800" y="238" font-weight="600">train_grpo.py</text><text x="800" y="253" fill="#59636e">→ grpo_768.pth (cispo|grpo)</text>
+      <rect x="790" y="270" width="200" height="40" rx="8" fill="#fff4e5" stroke="#bc4c00"/>
+      <text x="800" y="288" font-weight="600">train_agent.py</text><text x="800" y="303" fill="#59636e">→ agent_768.pth 多轮 Tool RL</text>
+    </g>
+    <g stroke="#59636e" fill="none">
+      <path d="M720,138 L755,138 L755,40 L788,40" marker-end="url(#arr)"/>
+      <path d="M755,90 L788,90" marker-end="url(#arr)"/>
+      <path d="M755,138 L788,140" marker-end="url(#arr)"/>
+      <path d="M755,138 L755,290 L788,290" marker-end="url(#arr)"/>
+      <path d="M755,190 L788,190" marker-end="url(#arr)"/>
+      <path d="M755,240 L788,240" marker-end="url(#arr)"/>
+    </g>
+    <!-- data to post-sft -->
+    <g stroke="#2f6feb" stroke-dasharray="4 3" fill="none" opacity="0.7">
+      <path d="M200,210 L240,210 L240,180 L760,180 L760,148 L788,148" marker-end="url(#arr)"/>
+      <path d="M200,265 L250,265 L250,230 L770,230 L770,198 L788,198"/>
+      <path d="M770,230 L788,232" marker-end="url(#arr)"/>
+      <path d="M200,320 L260,320 L260,300 L788,300" marker-end="url(#arr)"/>
+    </g>
+    <g stroke="#bc4c00" stroke-dasharray="4 3" fill="none">
+      <path d="M200,375 L1000,375 L1000,190 L992,190"/>
+      <path d="M1000,240 L992,240"/><path d="M1000,290 L992,290"/>
+    </g>
+    <text x="620" y="392" font-size="12" fill="#bc4c00">Reward Model：PPO / GRPO / Agent 必需（默认路径 ../../internlm2-1_8b-reward）</text>
+
+    <!-- deploy -->
+    <g font-size="12">
+      <rect x="1030" y="110" width="140" height="56" rx="8" fill="#e6f6f4" stroke="#0f766e" stroke-width="1.5"/>
+      <text x="1040" y="133" font-weight="700">convert_model.py</text>
+      <text x="1040" y="152" fill="#59636e">torch→Qwen3 格式</text>
+      <rect x="1030" y="190" width="140" height="150" rx="8" fill="#e6f6f4" stroke="#0f766e"/>
+      <text x="1040" y="212" font-weight="700">推理 / 部署</text>
+      <text x="1040" y="234">eval_llm.py (CLI)</text>
+      <text x="1040" y="254">serve_openai_api :8998</text>
+      <text x="1040" y="274">web_demo (Streamlit)</text>
+      <text x="1040" y="294">vLLM / SGLang</text>
+      <text x="1040" y="314">llama.cpp / ollama</text><text x="1040" y="332">MNN</text>
+    </g>
+    <path d="M990,40 L1010,40 L1010,138 L1028,138" stroke="#59636e" fill="none" marker-end="url(#arr)"/>
+    <line x1="1100" y1="166" x2="1100" y2="188" stroke="#59636e" marker-end="url(#arr)"/>
+  </svg>
+  <div class="note">
+    <span class="pill" style="background:#1a7f37">必须</span> Pretrain + SFT 得到 MiniMind Zero（3090 约 2.3h）；
+    <span class="pill" style="background:#8250df">可选·无需 RM</span> LoRA / 蒸馏 / DPO；
+    <span class="pill" style="background:#bc4c00">可选·需 RM</span> PPO / GRPO / Agentic RL。
+    所有权重命名为 <code>{save_weight}_{hidden_size}[_moe].pth</code>（fp16），续训检查点在 <code>checkpoints/*_resume.pth</code>。
+  </div>
+</section>
+
+<!-- ============ 2. 模型结构 ============ -->
+<div class="grid2">
+<section>
+  <h2>② MiniMind-3 Dense 结构（model_minimind.py）</h2>
+  <svg viewBox="0 0 520 560" width="100%">
+    <defs>
+      <marker id="a2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+        <path d="M0,0 L10,5 L0,10 z" fill="#59636e"/>
+      </marker>
+    </defs>
+    <g font-size="13">
+      <rect x="150" y="10" width="220" height="34" rx="6" fill="#eef4ff" stroke="#2f6feb"/>
+      <text x="260" y="32" text-anchor="middle">input_ids（vocab 6400）</text>
+      <rect x="150" y="62" width="220" height="34" rx="6" fill="#fff" stroke="#59636e"/>
+      <text x="260" y="84" text-anchor="middle">embed_tokens  6400 × 768</text>
+
+      <rect x="60" y="116" width="400" height="300" rx="10" fill="#fafbfc" stroke="#8250df" stroke-dasharray="6 3"/>
+      <text x="72" y="136" fill="#8250df" font-weight="700">Block × 8（Pre-Norm）</text>
+
+      <rect x="150" y="148" width="220" height="30" rx="6" fill="#fff" stroke="#59636e"/>
+      <text x="260" y="168" text-anchor="middle">input_layernorm (RMSNorm)</text>
+      <rect x="110" y="192" width="300" height="88" rx="6" fill="#e8f5ec" stroke="#1a7f37"/>
+      <text x="260" y="212" text-anchor="middle" font-weight="700">GQA Self-Attention</text>
+      <text x="260" y="232" text-anchor="middle" font-size="12">q_proj 768→768 (8 头) · k/v_proj 768→384 (4 头)</text>
+      <text x="260" y="250" text-anchor="middle" font-size="12">q_norm/k_norm (QK-Norm) → RoPE θ=1e6 (+YaRN)</text>
+      <text x="260" y="268" text-anchor="middle" font-size="12">SDPA(causal) / 手写 softmax+mask · KV Cache</text>
+      <text x="430" y="300" font-size="12" fill="#59636e">⊕ 残差</text>
+      <rect x="150" y="296" width="220" height="30" rx="6" fill="#fff" stroke="#59636e"/>
+      <text x="260" y="316" text-anchor="middle">post_attention_layernorm</text>
+      <rect x="110" y="340" width="300" height="62" rx="6" fill="#fff4e5" stroke="#bc4c00"/>
+      <text x="260" y="360" text-anchor="middle" font-weight="700">SwiGLU FFN  768→2432→768</text>
+      <text x="260" y="380" text-anchor="middle" font-size="12">down(silu(gate(x)) * up(x))</text>
+      <text x="260" y="396" text-anchor="middle" font-size="12">MoE 版：4 experts · top-1 · aux_loss</text>
+      <text x="430" y="395" font-size="12" fill="#59636e">⊕ 残差</text>
+
+      <rect x="150" y="436" width="220" height="30" rx="6" fill="#fff" stroke="#59636e"/>
+      <text x="260" y="456" text-anchor="middle">final RMSNorm</text>
+      <rect x="150" y="482" width="220" height="30" rx="6" fill="#fff" stroke="#59636e"/>
+      <text x="260" y="502" text-anchor="middle">lm_head（与 embedding 共享权重）</text>
+      <rect x="150" y="526" width="220" height="30" rx="6" fill="#eef4ff" stroke="#2f6feb"/>
+      <text x="260" y="546" text-anchor="middle">logits → CE loss (+aux_loss)</text>
+    </g>
+    <g stroke="#59636e">
+      <line x1="260" y1="44" x2="260" y2="60" marker-end="url(#a2)"/>
+      <line x1="260" y1="96" x2="260" y2="146" marker-end="url(#a2)"/>
+      <line x1="260" y1="178" x2="260" y2="190" marker-end="url(#a2)"/>
+      <line x1="260" y1="280" x2="260" y2="294" marker-end="url(#a2)"/>
+      <line x1="260" y1="326" x2="260" y2="338" marker-end="url(#a2)"/>
+      <line x1="260" y1="416" x2="260" y2="434" marker-end="url(#a2)"/>
+      <line x1="260" y1="466" x2="260" y2="480" marker-end="url(#a2)"/>
+      <line x1="260" y1="512" x2="260" y2="524" marker-end="url(#a2)"/>
+    </g>
+  </svg>
+</section>
+
+<section>
+  <h2>③ 关键参数与实测</h2>
+  <table>
+    <tr><th>项</th><th>值</th></tr>
+    <tr><td>Dense 参数</td><td>63.91M（实测）</td></tr>
+    <tr><td>MoE 参数</td><td>198.42M 总量 / 63.94M 激活（实测）</td></tr>
+    <tr><td>hidden / layers</td><td>768 / 8</td></tr>
+    <tr><td>heads (q/kv) / head_dim</td><td>8 / 4 / 96</td></tr>
+    <tr><td>intermediate_size</td><td>2432 = ceil(768·π/64)·64</td></tr>
+    <tr><td>RoPE</td><td>θ=1e6，max_pos 32768，YaRN factor 16（推理可选）</td></tr>
+    <tr><td>特殊 token</td><td><code>&lt;|im_start|&gt;</code>=1 · <code>&lt;|im_end|&gt;</code>=2 · <code>&lt;|endoftext|&gt;</code>=0(pad)</td></tr>
+    <tr><td>导出格式</td><td>config.json 为 <code>Qwen3ForCausalLM</code> / <code>qwen3</code></td></tr>
+  </table>
+  <h2 style="margin-top:20px">④ 本机（CPU 24 核）实测</h2>
+  <table>
+    <tr><th>任务</th><th>结果</th></tr>
+    <tr><td>minimind-3 CLI 推理</td><td>28~32 tokens/s</td></tr>
+    <tr><td>OpenAI API + tools</td><td>正确返回 get_current_weather({"city":"北京"})</td></tr>
+    <tr><td>迷你 Pretrain（4.98M，125 step）</td><td>57s，loss 7.19→6.70</td></tr>
+    <tr><td>迷你 SFT（250 step）</td><td>~114s，loss 4.66→~3~4</td></tr>
+    <tr><td>迷你 LoRA / DPO</td><td>LoRA 占比 1.30%；DPO loss≈0.69</td></tr>
+  </table>
+</section>
+</div>
+
+<!-- ============ 3. SFT label mask ============ -->
+<section>
+  <h2>⑤ SFT 只学 assistant 段：label mask 示意（SFTDataset.generate_labels）</h2>
+  <svg viewBox="0 0 1180 120" width="100%" font-size="12">
+    <g>
+      <rect x="10"  y="20" width="150" height="34" fill="#eceff3" stroke="#d0d7de"/><text x="85" y="42" text-anchor="middle">&lt;|im_start|&gt;system…</text>
+      <rect x="160" y="20" width="160" height="34" fill="#eceff3" stroke="#d0d7de"/><text x="240" y="42" text-anchor="middle">&lt;|im_start|&gt;user 你好</text>
+      <rect x="320" y="20" width="170" height="34" fill="#eceff3" stroke="#d0d7de"/><text x="405" y="42" text-anchor="middle">&lt;|im_start|&gt;assistant\n</text>
+      <rect x="490" y="20" width="240" height="34" fill="#d8f3dc" stroke="#1a7f37"/><text x="610" y="42" text-anchor="middle">(&lt;think&gt;…&lt;/think&gt;) 你好！</text>
+      <rect x="730" y="20" width="120" height="34" fill="#d8f3dc" stroke="#1a7f37"/><text x="790" y="42" text-anchor="middle">&lt;|im_end|&gt;\n</text>
+      <rect x="850" y="20" width="320" height="34" fill="#eceff3" stroke="#d0d7de"/><text x="1010" y="42" text-anchor="middle">&lt;|endoftext|&gt; padding …</text>
+    </g>
+    <text x="10" y="80" fill="#59636e">灰色：label = -100（不计 loss）　绿色：label = input_id（计 loss）。Pretrain 则除 padding 外全部计 loss；DPO 用同样的规则生成 loss_mask。</text>
+    <text x="10" y="102" fill="#59636e">另：SFT 20% 概率随机插入 system prompt；80% 概率删除空 &lt;think&gt; 块——这是 open_thinking 自适应思考开关的训练来源。</text>
+  </svg>
+</section>
+
+<!-- ============ 4. RL ============ -->
+<section>
+  <h2>⑥ GRPO / CISPO / Agentic RL 单步流程（train_grpo.py · train_agent.py）</h2>
+  <svg viewBox="0 0 1180 150" width="100%" font-size="12">
+    <defs>
+      <marker id="a3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+        <path d="M0,0 L10,5 L0,10 z" fill="#59636e"/>
+      </marker>
+    </defs>
+    <g>
+      <rect x="10" y="30" width="150" height="60" rx="8" fill="#eef4ff" stroke="#2f6feb"/>
+      <text x="85" y="55" text-anchor="middle" font-weight="600">prompt batch</text><text x="85" y="75" text-anchor="middle">按 thinking_ratio 开思考</text>
+      <rect x="195" y="30" width="190" height="60" rx="8" fill="#e8f5ec" stroke="#1a7f37"/>
+      <text x="290" y="55" text-anchor="middle" font-weight="600">RolloutEngine</text><text x="290" y="75" text-anchor="middle">Torch / SGLang，每题 N 条</text>
+      <rect x="420" y="30" width="200" height="60" rx="8" fill="#fff4e5" stroke="#bc4c00"/>
+      <text x="520" y="50" text-anchor="middle" font-weight="600">reward</text><text x="520" y="67" text-anchor="middle" font-size="11">格式/长度/思考 + RM − 重复惩罚</text><text x="520" y="83" text-anchor="middle">Agent：工具对齐 + GT 命中</text>
+      <rect x="655" y="30" width="190" height="60" rx="8" fill="#f5f0ff" stroke="#8250df"/>
+      <text x="750" y="55" text-anchor="middle" font-weight="600">组内归一化 advantage</text><text x="750" y="75" text-anchor="middle">(r − mean) / (std + 1e-4)</text>
+      <rect x="880" y="30" width="290" height="60" rx="8" fill="#e6f6f4" stroke="#0f766e"/>
+      <text x="1025" y="50" text-anchor="middle" font-weight="600">loss（逐 token，+β·KL(ref)）</text>
+      <text x="1025" y="67" text-anchor="middle">grpo：min(ratio·A, clip(ratio,1±ε)·A)</text>
+      <text x="1025" y="83" text-anchor="middle">cispo：sg(clamp(ratio, max=ε_high))·A·logp</text>
+    </g>
+    <g stroke="#59636e">
+      <line x1="160" y1="60" x2="193" y2="60" marker-end="url(#a3)"/>
+      <line x1="385" y1="60" x2="418" y2="60" marker-end="url(#a3)"/>
+      <line x1="620" y1="60" x2="653" y2="60" marker-end="url(#a3)"/>
+      <line x1="845" y1="60" x2="878" y2="60" marker-end="url(#a3)"/>
+    </g>
+    <text x="10" y="125" fill="#59636e">Agentic RL 中 rollout 是多轮的：模型输出 &lt;tool_call&gt; → 用内置 mock 工具（计算/单位换算/天气/时间/汇率/翻译）执行 → 拼回 tool 消息继续生成，最多 3 轮。</text>
+  </svg>
+</section>
+
+</main>
+</body>
+</html>
