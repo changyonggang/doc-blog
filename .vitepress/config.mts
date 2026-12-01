@@ -11,7 +11,8 @@ const CATEGORIES: Record<string, string> = {
   codex: 'Codex 源码解读',
   omp: 'oh-my-pi（omp）解读',
   pi: 'pi 源码解读',
-  devvm: 'devvm 隔离沙箱'
+  devvm: 'devvm 隔离沙箱',
+  tools: '工具使用'
 }
 const IGNORE_DIRS = new Set(['node_modules', '.vitepress', '.github', '.git', 'public'])
 const IGNORE_FILES = new Set(['index.md', 'README.md'])
