@@ -8,3 +8,39 @@
   overflow-x: auto;
   font-size: 14px;
 }
+
+/* 图片、视频、内嵌内容自适应容器宽度 */
+.vp-doc img,
+.vp-doc video {
+  max-width: 100%;
+  height: auto;
+}
+
+/* 长链接、长单词换行，避免小屏横向溢出 */
+.vp-doc {
+  overflow-wrap: break-word;
+}
+.vp-doc :not(pre) > code {
+  overflow-wrap: anywhere;
+}
+
+/* 移动端：表格、代码块与正文在小屏下的适配 */
+@media (max-width: 640px) {
+  .vp-doc table {
+    font-size: 12px;
+  }
+  .vp-doc th,
+  .vp-doc td {
+    padding: 6px 10px;
+  }
+  .vp-doc div[class*='language-'] {
+    margin: 16px -24px;
+    border-radius: 0;
+  }
+  .vp-doc div[class*='language-'] > button.copy {
+    right: 12px;
+  }
+  .vp-doc h1 {
+    font-size: 26px;
+  }
+}

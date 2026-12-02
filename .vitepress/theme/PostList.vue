@@ -98,6 +98,7 @@ li {
   color: var(--vp-c-text-3);
 }
 li a {
+  min-width: 0;
   font-weight: 500;
   color: var(--vp-c-text-1);
 }
@@ -119,6 +120,39 @@ li a:hover {
   color: var(--vp-c-text-3);
 }
 @media (max-width: 640px) {
+  .post-list {
+    padding: 20px 16px 48px;
+  }
+  /* 分类多时改为横向滚动，避免换行占掉大半屏 */
+  .tabs {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    padding-bottom: 4px;
+  }
+  .tabs::-webkit-scrollbar {
+    display: none;
+  }
+  .tabs button {
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+  /* 一行一条改为：日期一行、标题一行 */
+  li {
+    display: block;
+    padding: 12px 0;
+  }
+  .date {
+    display: block;
+    margin-bottom: 2px;
+  }
+  li a {
+    display: inline;
+  }
+  .badge {
+    margin-left: 6px;
+  }
   .category {
     display: none;
   }
